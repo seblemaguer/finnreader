@@ -168,6 +168,12 @@ def finish():
     check(b.cfg["save_mode"] == "embedded", "the toolbar switch turns sharing on")
     share.toggle(); share.toggled.emit(); app.processEvents()
     check(b.cfg["save_mode"] == "adjacent", "and off again")
+    theme = root.findChild(QObject, "themeToggle")
+    dark_before = theme.property("text") == "Light theme"
+    theme.clicked.emit(); app.processEvents()
+    check(b.cfg["theme"] == ("light" if dark_before else "dark"), "the toolbar button switches the theme")
+    theme.clicked.emit(); app.processEvents()
+    check(b.cfg["theme"] == ("dark" if dark_before else "light"), "and back")
     answers = []
     b.chooseMetadata = answers.append                                    # the dialog's answer, without reopening
     b.metadataConflict.emit(2, 3); app.processEvents()

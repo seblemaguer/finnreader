@@ -33,8 +33,8 @@ Prefer an installer? There are installers for Windows, macOS and Linux that work
 | Click the left or right margin, or swipe | Turn the page |
 
 All of these can be changed in **Settings → Interactions**. The toolbar switches between one page at a time and
-continuous scrolling, and opens the vocabulary panel. For reading at night, choose a dark look in
-**Settings → Appearance** (or keep it like the system).
+continuous scrolling, and opens the vocabulary panel. For reading at night, the moon button switches to a dark look (the sun
+switches back); **Settings → Appearance** can also follow the system.
 
 Your translation of a word also shows wherever that word appears in the same book.
 

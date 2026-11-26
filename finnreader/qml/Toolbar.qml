@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The toolbar: open, zoom and reading mode, page number, translator, undo/redo, import/export, sharing, panel, settings.
+// The toolbar: open, zoom and reading mode, page number, translator, undo/redo, import/export, sharing, panel, theme, settings.
 ToolBar {
     id: bar
     required property var reader       // the window (Main.qml): its state and actions
@@ -107,6 +107,11 @@ ToolBar {
             iconName: "panel"; text: "Vocabulary (" + bar.reader.marks.length + ")"
             checkable: true; checked: bar.reader.panelVisible
             onToggled: bar.reader.panelVisible = checked
+        }
+        IconButton {   // forces light or dark; "like the system" stays in Settings → Appearance
+            iconName: Theme.dark ? "sun" : "moon"; objectName: "themeToggle"
+            text: Theme.dark ? "Light theme" : "Dark theme"
+            onClicked: backend.saveConfig({ theme: Theme.dark ? "light" : "dark" })
         }
         IconButton { iconName: "settings"; text: "Settings"; onClicked: bar.reader.openSettings() }
     }
