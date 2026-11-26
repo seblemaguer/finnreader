@@ -9,12 +9,12 @@ import os
 import sys
 import threading
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 import pymupdf
 from PySide6.QtCore import Property, QObject, QSize, QUrl, Signal, Slot
-from PySide6.QtGui import QGuiApplication, QImage
+from PySide6.QtGui import QGuiApplication, QIcon, QImage
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -23,6 +23,7 @@ from . import config
 from . import document as d
 from . import export
 from . import languages
+from . import lemmas
 from . import subtitles
 from .config import Config
 from .document import Mark, Word
@@ -52,7 +53,7 @@ class PageProvider(QQuickImageProvider):
         self.backend = backend
         # Qt re-requests pages whose delegates were recycled: don't re-render them
         self._cache: OrderedDict[str, QImage] = OrderedDict()
-        self._doc: pymupdf.Document | None = None
+        self._book = 0  # Backend.book of the cached pages
 
     def requestImage(self, id_: str, size: QSize, requested: QSize) -> QImage:
         """Render a page, or return it from the cache.
@@ -71,16 +72,18 @@ class PageProvider(QQuickImageProvider):
         QImage
             The page.
         """
-        page, scale = id_.split("/")[:2]
+        page, scale = int(id_.split("/")[0]), float(id_.split("/")[1])
         with DOC_LOCK:
-            assert self.backend.doc, "QML only shows pages of an open document"
-            if self._doc is not self.backend.doc:  # another document (or reopened after save): drop old pages
+            doc = self.backend.doc
+            if doc is None or page >= len(doc):  # a late request for the previous book
+                return QImage()
+            if self._book != self.backend.book:  # another book: drop its pages (not after a save, same pages)
                 self._cache.clear()
-                self._doc = self.backend.doc
+                self._book = self.backend.book
             if id_ in self._cache:
                 self._cache.move_to_end(id_)
                 return self._cache[id_]
-            pix = self.backend.doc[int(page)].get_pixmap(matrix=pymupdf.Matrix(float(scale), float(scale)))
+            pix = doc[page].get_pixmap(matrix=pymupdf.Matrix(scale, scale))
             img = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888).copy()
             self._cache[id_] = img
             while len(self._cache) > self.CACHE_SIZE:
@@ -105,6 +108,8 @@ class Backend(QObject):
         The open PDF.
     path : str or None
         Its path.
+    book : int
+        Incremented each time a book is opened (``doc`` also changes after each save).
     cfg : Config
         The configuration in use.
     problems : list of str
@@ -120,12 +125,14 @@ class Backend(QObject):
     configChanged = Signal()
     _imported = Signal()
     _converted = Signal(str, str)  # pdf path, error
+    _lemmaFound = Signal(int, str, str)  # book, mark id, dictionary form (from the lemmas helper)
     metadataConflict = Signal(int, int)  # marks next to the PDF, marks inside it: answer with chooseMetadata
 
     def __init__(self, config_path: str | os.PathLike[str] = config.PATH) -> None:
         super().__init__()
         self.doc: pymupdf.Document | None = None
         self.path: str | None = None
+        self.book = 0  # counts the books opened: the page cache belongs to one
         self._pending_open: tuple[str, pymupdf.Document, dict, dict] | None = None
         self._marks: dict[str, Mark] = {}
         self._cache: dict[CacheKey, str] = {}
@@ -137,6 +144,7 @@ class Backend(QObject):
         self.translated.connect(self._fill_marks)
         self._imported.connect(self._add_imported)
         self._converted.connect(self._open_converted)
+        self._lemmaFound.connect(self._set_found_lemma)
         self.config_path, self._config_error = config_path, ""
         self.plugin_dir = Path(config_path).parent / "plugins"
         try:
@@ -171,7 +179,7 @@ class Backend(QObject):
         OPUS.template = cfg["opus_model"] or DEFAULT_OPUS_MODEL
         if hasattr(ENGINES[self.engines[0]], "load"):
             self.pool.submit(self._preload)  # load the model now, not on the first word
-        self.pool.submit(d.dictionary_form, "", self.source)  # same for the dictionary (~4 s the first time)
+        lemmas.warm_up(self.source)  # same for the dictionary forms (~4 s, in the helper program)
 
     def _preload(self) -> None:
         """Load the first translator's model, in a worker thread."""
@@ -213,10 +221,10 @@ class Backend(QObject):
                 config.save(cfg, self.config_path)
             except OSError as e:
                 self.message.emit(f"Could not save the configuration: {e}")
+        mode_changed = cfg["save_mode"] != self.cfg["save_mode"]  # before _apply, which sets self.cfg
         relevant = ("source", "target", "translators", "opus_model", "highlight_color", "highlight_opacity")
         if any(cfg[k] != self.cfg[k] for k in relevant):
             self._apply(cfg)
-        mode_changed = cfg["save_mode"] != self.cfg["save_mode"]
         self.cfg = cfg
         if mode_changed and self.doc:
             self._save_metadata()  # the open book gets its vocabulary in the new place at once
@@ -353,20 +361,28 @@ class Backend(QObject):
         sync : bool
             Save the metadata at once (after a choice between two differing copies).
         """
-        try:
-            with DOC_LOCK:
-                self.doc = doc
-                marks, migrated = d.open_marks(self.doc, meta, self.color, self.opacity,
-                                               source=self.source, target=self.target)
+        try:  # the current book stays open until the new one is ready
+            marks, migrated = d.open_marks(doc, meta, self.color, self.opacity, source=self.source, target=self.target)
         except Exception as e:  # noqa: BLE001 - e.g. metadata of another PDF
             self.message.emit(f"Cannot read the vocabulary of {path}: {e}")
+            doc.close()
             return
+        with DOC_LOCK:
+            if self.doc:
+                self.doc.close()
+            self.doc = doc
+            self.book += 1
         self.path, self._words, self._marks = path, {}, marks
+        if self.cfg["last_file"] != path:  # reopened at the next start, however it was opened
+            self.saveConfig({"last_file": path})
         if migrated:
             with DOC_LOCK:
                 self._save_pdf()
             self.message.emit(f"Restored {migrated} highlight(s) in the PDF")
-        if d.add_dictionary_forms(marks, self.source) or migrated or sync:
+        for m in marks.values():
+            if "lemma" not in m:  # marked by an older version
+                self._find_lemma(m)
+        if migrated or sync:
             self._save_metadata()
         self.docChanged.emit()
         self.marksChanged.emit()
@@ -572,7 +588,7 @@ class Backend(QObject):
             m = d.add_mark(self.doc, page, words, self.color, self.opacity, source=self.source, target=self.target)
             self._save_pdf()
         self._marks[m["id"]] = m
-        m["lemma"] = d.dictionary_form(m["lookup"], self.source)
+        self._find_lemma(m)
         m["translation"] = self.cached(m["lookup"])
         if not m["translation"]:
             self.translate(m["lookup"])
@@ -593,6 +609,38 @@ class Backend(QObject):
         if mid in self._marks and self._marks[mid]["translation"] != tr:
             self._marks[mid] = self._marks.pop(mid)  # move to the end: the latest fix is the one reused
             self._marks[mid]["translation"] = tr
+            self._changed()
+
+    def _find_lemma(self, m: Mark) -> None:
+        """Ask the helper process for a mark's dictionary form; it arrives through :meth:`_set_found_lemma`.
+
+        Parameters
+        ----------
+        m : Mark
+            The mark; it has no ``lemma`` until the answer comes.
+        """
+        book, mid = self.book, m["id"]
+
+        def found(future: Future[str]) -> None:  # runs in the helper's thread: the signal reaches the GUI thread
+            self._lemmaFound.emit(book, mid, "" if future.cancelled() or future.exception() else future.result())
+        lemmas.submit(m["lookup"], m.get("source") or self.source).add_done_callback(found)
+
+    @Slot(int, str, str)
+    def _set_found_lemma(self, book: int, mid: str, lemma: str) -> None:
+        """Store a dictionary form found in the background, unless the reader already typed one.
+
+        Parameters
+        ----------
+        book : int
+            :attr:`book` when it was asked: an answer for a book closed since is dropped (mark ids are only
+            unique within a book).
+        mid : str
+            The mark's id.
+        lemma : str
+            Its dictionary form.
+        """
+        if book == self.book and mid in self._marks and "lemma" not in self._marks[mid]:
+            self._marks[mid]["lemma"] = lemma
             self._changed()
 
     @Slot(str, str)
@@ -733,7 +781,7 @@ class Backend(QObject):
                 self._set_busy(f"Translating imported highlights {i}/{len(found)}…")
                 tr = self._translate_sync(self._key(m["lookup"]))
                 m["translation"] = "" if tr.startswith("⚠") else tr
-                m["lemma"] = d.dictionary_form(m["lookup"], self.source)
+                m["lemma"] = lemmas.submit(m["lookup"], self.source).result()  # a worker thread: it may wait
         except Exception as e:  # noqa: BLE001
             self.message.emit(f"Import failed: {e}")
         self._import_result = found
@@ -785,7 +833,7 @@ def load_ui(backend: Backend) -> QQmlApplicationEngine:
     engine = QQmlApplicationEngine()
     engine.addImageProvider("page", PageProvider(backend))
     engine.rootContext().setContextProperty("backend", backend)
-    engine.load(Path(__file__).with_name("Main.qml"))
+    engine.load(Path(__file__).with_name("qml") / "Main.qml")
     return engine
 
 
@@ -797,6 +845,7 @@ def main() -> None:
     app = QGuiApplication(sys.argv)
     app.setOrganizationName("finnreader")
     app.setApplicationName("finnreader")
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("qml") / "icons" / "app.png")))
     backend = Backend()
     engine = load_ui(backend)
     if not engine.rootObjects():
@@ -809,6 +858,7 @@ def main() -> None:
         backend.open(str(Path(sys.argv[1]).resolve()))
     ret = app.exec()
     del engine  # tear QML down before the backend it binds to
+    lemmas.shutdown()
     sys.exit(ret)
 
 

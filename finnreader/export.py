@@ -1,4 +1,4 @@
-"""Export a PDF with its translated words to a text format: org-mode, Markdown, …
+"""Export a PDF with its translated words to a text format: org-mode, Markdown and others.
 
 Each format is a :class:`Format` in :data:`FORMATS`. Adding one is adding an entry: how to write
 a heading, how to attach a translation to a word, a default template and a file suffix.

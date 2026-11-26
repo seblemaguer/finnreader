@@ -106,6 +106,10 @@ def step2():
     check(len(b.marks) == 1 and root.property("selectedId") == b.marks[0]["id"], "holding a word 2 s marks and selects it")
     check(shown() == 0 and var(root.property("current"))["text"] == "punainen.", "the hold is not also a click or an area")
     from PySide6.QtCore import QObject
+    for _ in range(300):                                                 # the helper process answers (~5 s at first)
+        if root.property("shownLemma"):
+            break
+        QTest.qWait(100)
     check(root.property("shownLemma") == "punainen" and root.findChild(QObject, "lemmaField").property("text") == "punainen",
           "a marked word shows its dictionary form in the bubble and the editor")
     b.setTranslation(root.property("selectedId"), "crimson"); app.processEvents()

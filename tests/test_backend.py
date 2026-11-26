@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import Future
 from pathlib import Path
 
 import pymupdf
@@ -25,6 +26,16 @@ def sample():
 
 
 m.ENGINES["fake"] = lambda s, t, w: w.upper()  # no model/network in tests
+REAL_LEMMAS = m.lemmas.submit
+
+
+def instant_lemma(text, lang):  # most tests: the dictionary form at once, without the helper program
+    f = Future()
+    f.set_result(d.dictionary_form(text, lang))
+    return f
+
+
+m.lemmas.submit, m.lemmas.warm_up = instant_lemma, lambda lang: None
 
 
 def fake_config():
@@ -139,16 +150,28 @@ def test_differing_vocabularies_ask():
 
 
 def test_dictionary_form_of_marks():
+    m.lemmas.submit = REAL_LEMMAS                                      # this one through the helper program
+    try:
+        dictionary_forms()
+    finally:
+        m.lemmas.submit = instant_lemma
+        m.lemmas.shutdown()
+
+
+def dictionary_forms():
     pdf = sample()
     b = backend(pdf)
     b.toggleMark([w for w in b.pageWords(0) if w["text"] == "ikkunat"][0])
+    wait(lambda: b.marks[0].get("lemma"), 30000)                        # from the helper process
     assert b.marks[0]["lemma"] == "ikkuna"
     b.setLemma(b.marks[0]["id"], "ikkuna (n.)")                        # fixed by hand
     assert [m["lemma"] for m in backend(pdf).marks] == ["ikkuna (n.)"]
     data = d.load_metadata(pdf)                                        # a mark from an older version
     del data["marks"][0]["lemma"]
     pdf.with_suffix(".json").write_text(json.dumps(data))
-    assert [m["lemma"] for m in backend(pdf).marks] == ["ikkuna"]
+    b = backend(pdf)
+    wait(lambda: b.marks[0].get("lemma"), 30000)
+    assert [m["lemma"] for m in b.marks] == ["ikkuna"]
     assert d.load_metadata(pdf)["marks"][0]["lemma"] == "ikkuna"       # and saved
 
 

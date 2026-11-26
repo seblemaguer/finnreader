@@ -12,6 +12,7 @@ itself, which is a PDF annotation. Its keys are ``id``, ``xref`` (of the highlig
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -299,7 +300,7 @@ def make_mark(page_no: int, words: Iterable[Word], xref: int, color: str, **extr
     words = sorted(words, key=lambda w: _key_tuple(w["key"]))
     lookups = [w["lookup"] for w in words]
     # the two halves of a hyphenated word share one lookup: keep it once
-    lookup = " ".join(l for i, l in enumerate(lookups) if i == 0 or l != lookups[i - 1])
+    lookup = " ".join(part for i, part in enumerate(lookups) if i == 0 or part != lookups[i - 1])
     return dict(id=str(xref), xref=xref, page=page_no, keys=[w["key"] for w in words],
                 rects=[[w["x0"], w["y0"], w["x1"], w["y1"]] for w in words],
                 text=" ".join(w["text"] for w in words), lookup=lookup, **{"translation": "", **extra}, color=color)
@@ -572,7 +573,7 @@ def page_words(page: pymupdf.Page) -> list[Word]:
     raw = page.get_text("words", sort=False)
     words = [dict(x0=w[0], y0=w[1], x1=w[2], y1=w[3], text=w[4], block=w[5], line=w[6], word=w[7],
                   lookup=clean(w[4])) for w in raw]
-    for a, b in zip(words, words[1:]):
+    for a, b in itertools.pairwise(words):
         if _hyphen_join(a, b):
             a["lookup"] = b["lookup"] = clean(a["text"][:-1] + b["text"])
     for w in words:
@@ -666,7 +667,7 @@ def split_sentences(text: str) -> list[str]:
             cur = []
     if cur:
         lines.append(" ".join(cur))
-    return [("– " + l[2:]) if l.startswith("- ") else l for l in lines]
+    return [("– " + line[2:]) if line.startswith("- ") else line for line in lines]
 
 
 def annotate(text: str, translation: str) -> str:
