@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="#00796b"/>
+  <!-- open book -->
+  <path d="M256 150c-40-28-96-36-152-30v232c56-6 112 2 152 30z" fill="#ffffff"/>
+  <path d="M256 150c40-28 96-36 152-30v232c-56-6-112 2-152 30z" fill="#e8f3f1"/>
+  <!-- lines of text, one highlighted word -->
+  <g stroke="#9bb5b0" stroke-width="10" stroke-linecap="round">
+    <path d="M136 180h86M136 216h86M136 252h60M290 180h86M290 252h86M290 288h60"/>
+  </g>
+  <rect x="284" y="200" width="98" height="32" rx="8" fill="#ffd54f"/>
+  <path d="M296 216h74" stroke="#5d4a00" stroke-width="10" stroke-linecap="round"/>
+</svg>

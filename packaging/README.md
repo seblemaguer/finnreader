@@ -1,44 +1,45 @@
-# Standalone builds (Linux, macOS, Windows)
+# Installers (Linux, macOS, Windows)
 
-FinnReader is bundled with [PyInstaller](https://pyinstaller.org). A build contains Python, Qt and every
-dependency, so users need nothing installed. PyInstaller cannot cross-compile, so each OS builds its own version.
+Each installer contains everything FinnReader needs, including Python, Qt and the Finnish → English translation model. It works offline from the first start, with the default settings: Finnish to English with opus-mt, and dictionary forms.
 
-## On GitHub (all three at once)
+## Installing
 
-`.github/workflows/build.yml` builds on Linux (Ubuntu 22.04, x86-64), Windows (x86-64) and macOS (Apple Silicon).
-Start it from the *Actions* tab (*build* → *Run workflow*) or push a tag `v*`. Each run smoke-tests the result and
-attaches `FinnReader-linux-x86_64.tar.gz`, `FinnReader-windows-x86_64.zip` and `FinnReader-macos-arm64.zip`.
+| System | File | How |
+|---|---|---|
+| Windows | `FinnReader-windows-x86_64-setup.exe` | Run it. It installs for you alone (no administrator rights needed), adds FinnReader to the Start menu and, if you like, a desktop shortcut and "Open with" for PDFs. Uninstall from *Settings → Apps*. |
+| macOS (Apple Silicon) | `FinnReader-macos-arm64.dmg` | Open it and drag FinnReader to *Applications*. |
+| Linux (x86-64) | `FinnReader-linux-x86_64.tar.gz` | Unpack it and run `FinnReader/install.sh`. FinnReader appears in your applications menu, and `finnreader book.pdf` works in a terminal. `install.sh --uninstall` removes it. |
 
-## Locally (on the OS you want to build for)
+The installers are not signed, so the first start shows a warning:
+- **macOS**: right-click FinnReader → *Open*, or run `xattr -dr com.apple.quarantine /Applications/FinnReader.app`.
+- **Windows** (SmartScreen): *More info* → *Run anyway*.
+
+Your vocabulary and settings are never touched by installing, updating or uninstalling. The settings live in `~/.config/finnreader/` on Linux and macOS, and in `%USERPROFILE%\.config\finnreader\` on Windows.
+
+## Building them
+
+On GitHub, the workflow `.github/workflows/build.yml` builds all three. Start it from the *Actions* tab (*build* → *Run workflow*) or push a tag `v*`. Each build is tested before it is packaged: it must translate a word with no network and no downloaded models, using only what it carries.
+
+Locally, on the system you want to build for:
 
 ```bash
 uv sync --extra offline --group build
+```
+
+```bash
+uv run python packaging/fetch_model.py
+```
+
+```bash
 uv run pyinstaller --noconfirm packaging/finnreader.spec
 ```
 
-The result is in `dist/`:
-
-| OS      | run                                      | batch commands                          |
-|---------|------------------------------------------|-----------------------------------------|
-| Linux   | `dist/finnreader/finnreader`             | `dist/finnreader/finnreader-cli import …` |
-| Windows | `dist\finnreader\finnreader.exe`         | `dist\finnreader\finnreader-cli.exe import …` |
-| macOS   | `dist/FinnReader.app` (drag to Applications) | `FinnReader.app/Contents/MacOS/finnreader-cli import …` |
-
-There are two programs: `finnreader` opens the reader without a console window, and `finnreader-cli` runs
-`import`, `export` and `subtitles` with their output in the terminal.
+The second step downloads the Finnish → English model once and stores it at half size (146 MB instead of 288 MB, same translations) in `packaging/models/`, which the build includes. The app ends up in `dist/finnreader/`, or `dist/FinnReader.app` on macOS. The installer itself is made by the workflow's last steps: `install.sh` for Linux, Inno Setup for Windows, `hdiutil` for macOS.
 
 ## Notes
 
-- **Size**: with the offline translator (opus-mt, i.e. torch) a build is about 1.6 GB. To make a much smaller one
-  without it, run `uv sync --group build` without `--extra offline`. That build translates only with google,
-  mymemory or your plugins.
-- **opus-mt model**: it is not bundled. It is downloaded on first use to `~/.cache/huggingface`, about 300 MB, the
-  same cache as the development version. After that the app works offline.
-- **Videos**: extracting subtitles from a video (or reading `.vtt`/`.ass`) needs `ffmpeg` on the system:
-  `apt install ffmpeg`, `brew install ffmpeg`, or `winget install ffmpeg`. `.srt` files never need it.
-- **Unsigned apps**: the builds are not code-signed, so the first launch shows a warning.
-  - macOS: right-click the app → *Open*, or run `xattr -dr com.apple.quarantine FinnReader.app`.
-  - Windows (SmartScreen): *More info* → *Run anyway*.
-- **Configuration and plugins** are shared with the development version: `~/.config/finnreader/` on Linux and
-  macOS, `%USERPROFILE%\.config\finnreader\` on Windows. Python plugins can only import what the build contains,
-  plus the standard library. Command plugins work everywhere.
+- **Size**: about 1.7 GB installed, mostly PyTorch, which runs the translation model.
+- **Other languages**: their opus-mt models are downloaded the first time they are used (300 MB to 1 GB each), then work offline too.
+- **Videos**: reading subtitles from a video (or `.vtt`/`.ass` files) needs `ffmpeg` on the system: `apt install ffmpeg`, `brew install ffmpeg`, or `winget install ffmpeg`. `.srt` files never need it.
+- **Two programs**: `finnreader` opens the reader, and `finnreader-cli` runs `import`, `export` and `subtitles` in a terminal. Windows programs with a window cannot print to a terminal.
+- **Plugins**: Python plugins can only import what the build contains, plus the standard library. Command plugins work everywhere.

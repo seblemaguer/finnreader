@@ -19,7 +19,8 @@ uv run finnreader book.pdf
 
 The first translation downloads the translation model (about 300 MB). After that, FinnReader works without internet.
 
-Prefer an app you can just double-click? See [packaging/README.md](packaging/README.md).
+Prefer an installer? There are installers for Windows, macOS and Linux that work offline from the first start: see
+[packaging/README.md](packaging/README.md).
 
 ## Reading
 
@@ -32,7 +33,8 @@ Prefer an app you can just double-click? See [packaging/README.md](packaging/REA
 | Click the left or right margin, or swipe | Turn the page |
 
 All of these can be changed in **Settings → Interactions**. The toolbar switches between one page at a time and
-continuous scrolling, and opens the vocabulary panel.
+continuous scrolling, and opens the vocabulary panel. For reading at night, choose a dark look in
+**Settings → Appearance** (or keep it like the system).
 
 Your translation of a word also shows wherever that word appears in the same book.
 

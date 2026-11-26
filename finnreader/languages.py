@@ -14,6 +14,8 @@ from typing import Any
 
 from deep_translator.constants import GOOGLE_LANGUAGES_TO_CODES, MY_MEMORY_LANGUAGES_TO_CODES
 
+from .translators import bundled_model
+
 SNAPSHOT = Path(__file__).with_name("opus_models.json")
 GOOGLE = set(GOOGLE_LANGUAGES_TO_CODES.values())
 MYMEMORY = {c.split("-")[0] for c in MY_MEMORY_LANGUAGES_TO_CODES.values()}
@@ -156,7 +158,7 @@ def downloaded(model: str) -> bool:
     bool
         True when it can be used offline.
     """
-    if Path(model).is_dir():
+    if Path(model).is_dir() or bundled_model(model):
         return True
     from huggingface_hub import try_to_load_from_cache
     return isinstance(try_to_load_from_cache(model, "config.json"), str)

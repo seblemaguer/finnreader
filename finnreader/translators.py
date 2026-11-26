@@ -22,6 +22,25 @@ Translator = Callable[[str, str, str], str]
 
 MM_CODES = list(MY_MEMORY_LANGUAGES_TO_CODES.values())
 DEFAULT_OPUS_MODEL = "Helsinki-NLP/opus-mt-{SRC}-{TGT}"
+BUNDLED_MODELS = Path(__file__).with_name("models")
+"""Models shipped with the standalone builds (see ``packaging/fetch_model.py``), by their short name."""
+
+
+def bundled_model(name: str) -> Path | None:
+    """Return the bundled copy of a Hugging Face model, if the app ships one.
+
+    Parameters
+    ----------
+    name : str
+        Model name, e.g. ``"Helsinki-NLP/opus-mt-fi-en"``.
+
+    Returns
+    -------
+    Path or None
+        Its folder, or None.
+    """
+    path = BUNDLED_MODELS / name.split("/")[-1]
+    return path if (path / "config.json").exists() else None
 
 
 def _mm(code: str) -> str:
@@ -43,8 +62,9 @@ def _mm(code: str) -> str:
 class OpusMT:
     """Offline translation with a MarianMT (opus-mt) model.
 
-    The model is downloaded from the Hugging Face hub once (cached in ``~/.cache/huggingface``), then
-    it runs fully offline. Models are loaded on first use and kept.
+    A model bundled with the app is used first. Otherwise it is downloaded from the Hugging Face hub
+    once (cached in ``~/.cache/huggingface``), then it runs fully offline. Models are loaded on first
+    use and kept, always computing in full precision (the bundled ones are stored in half precision).
 
     Attributes
     ----------
@@ -78,15 +98,20 @@ class OpusMT:
         name = self.template.replace("{SRC}", source).replace("{TGT}", target)
         if name not in self._models:
             try:
+                import torch
                 from transformers import MarianMTModel, MarianTokenizer
             except ImportError as e:
                 raise RuntimeError("opus-mt needs: uv sync --extra offline") from e
+            path = str(bundled_model(name) or name)
+
+            def load(**kw: Any) -> tuple[Any, Any]:
+                return (MarianTokenizer.from_pretrained(path, **kw),
+                        MarianMTModel.from_pretrained(path, dtype=torch.float32, **kw))
             try:  # a model already on disk loads without contacting the hub (which retries for a minute offline)
-                tok, model = (MarianTokenizer.from_pretrained(name, local_files_only=True),
-                              MarianMTModel.from_pretrained(name, local_files_only=True))
+                tok, model = load(local_files_only=True)
             except (OSError, TypeError):  # not on disk (transformers 5 raises TypeError): download it once
                 try:
-                    tok, model = MarianTokenizer.from_pretrained(name), MarianMTModel.from_pretrained(name)
+                    tok, model = load()
                 except Exception as e:  # noqa: BLE001 - network, unknown model name, …
                     raise RuntimeError(f"model {name} is not downloaded yet; connect to the internet once "
                                        f"to download it ({e.__class__.__name__})") from e

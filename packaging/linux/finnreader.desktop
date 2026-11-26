@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FinnReader
+Comment=Read PDFs in a language you are learning
+Exec=@DEST@/finnreader %f
+Icon=@DEST@/_internal/finnreader/qml/icons/app.png
+Terminal=false
+Categories=Office;Education;Viewer;
+MimeType=application/pdf;

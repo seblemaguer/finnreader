@@ -1,5 +1,6 @@
-# Standalone FinnReader for Linux, Windows and macOS (PyInstaller builds on each OS's own runner).
-# Run it from the Actions tab, or push a tag v*; the archives are attached to the run as artifacts.
+# FinnReader installers for Linux, Windows and macOS (PyInstaller builds on each OS's own runner).
+# Run it from the Actions tab, or push a tag v*; the installers are attached to the run as artifacts.
+# Each one works offline from the start: the default Finnish -> English model is inside.
 name: build
 
 on:
@@ -13,9 +14,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, archive: FinnReader-linux-x86_64.tar.gz }   # oldest glibc = widest Linux support
-          - { os: windows-latest, archive: FinnReader-windows-x86_64.zip }
-          - { os: macos-14, archive: FinnReader-macos-arm64.zip }            # Apple Silicon
+          - { os: ubuntu-22.04, installer: FinnReader-linux-x86_64.tar.gz }        # oldest glibc = widest Linux support
+          - { os: windows-latest, installer: FinnReader-windows-x86_64-setup.exe }
+          - { os: macos-14, installer: FinnReader-macos-arm64.dmg }                # Apple Silicon
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -28,23 +29,40 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1
       - name: Install
         run: uv sync --python 3.12 --extra offline --group build
+      - name: Bundle the default translation model
+        run: uv run python packaging/fetch_model.py
       - name: Build
         run: uv run pyinstaller --noconfirm packaging/finnreader.spec
-      - name: Smoke test
+      - name: Smoke test (offline translation with the bundled model)
+        env:
+          HF_HUB_OFFLINE: "1"
+          HF_HOME: ${{ runner.temp }}/no-cache   # nothing downloaded before: only the bundled model can work
         run: |
-          dist/finnreader/finnreader-cli --help
-          dist/finnreader/finnreader-cli subtitles samples/elokuva.srt -o "$RUNNER_TEMP/elokuva.pdf"
-          QT_QPA_PLATFORM=offscreen uv run python tests/test_document.py
-      - name: Archive
+          app=dist/finnreader/finnreader-cli
+          [ "$RUNNER_OS" = macOS ] && app=dist/FinnReader.app/Contents/MacOS/finnreader-cli
+          "$app" --help
+          "$app" subtitles samples/elokuva.srt -o "$RUNNER_TEMP/elokuva.pdf"
+          QT_QPA_PLATFORM=offscreen uv run python packaging/smoke_test.py "$app"
+      - name: Installer (Linux)
+        if: runner.os == 'Linux'
         run: |
-          cd dist
-          case "$RUNNER_OS" in
-            Linux)   tar czf "../${{ matrix.archive }}" finnreader ;;
-            Windows) 7z a "../${{ matrix.archive }}" finnreader ;;
-            macOS)   ditto -c -k --keepParent FinnReader.app "../${{ matrix.archive }}" ;;
-          esac
+          mkdir FinnReader && cp -R dist/finnreader FinnReader/
+          cp packaging/linux/install.sh packaging/linux/finnreader.desktop FinnReader/
+          tar czf "${{ matrix.installer }}" FinnReader
+      - name: Installer (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          uv run python -c "from PIL import Image; Image.open('finnreader/qml/icons/app.png').save('build/app.ico', sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])"
+          choco install innosetup -y --no-progress
+          version=$(uv run python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          iscc //DVersion="$version" packaging/windows/finnreader.iss
+      - name: Installer (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir dmg && cp -R dist/FinnReader.app dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname FinnReader -srcfolder dmg -ov -format UDZO "${{ matrix.installer }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.archive }}
-          path: ${{ matrix.archive }}
+          name: ${{ matrix.installer }}
+          path: ${{ matrix.installer }}
           retention-days: 30

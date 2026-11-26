@@ -32,4 +32,7 @@ explicit = true
 
 [dependency-groups]
 # standalone apps for Linux, macOS and Windows: see packaging/README.md
-build = ["pyinstaller>=6.10"]
+build = [
+    "pillow>=13.0.0",
+    "pyinstaller>=6.10",
+]
