@@ -758,32 +758,42 @@ ApplicationWindow {
                 columnSpacing: 16
                 rowSpacing: 6
 
-                Section { text: "LANGUAGES"; topPadding: 0 }
-                Label { text: "From" }
-                ComboBox {
-                    id: srcCombo
-                    objectName: "srcCombo"
+                Section { text: "TRANSLATION"; topPadding: 0 }
+                Label { text: "Languages" }
+                RowLayout {   // compact: [Finnish] → [English]; the lists show the codes and the offline pairs
                     Layout.fillWidth: true
-                    implicitHeight: 40; topInset: 0; bottomInset: 0
-                    editable: true   // type a few letters to jump to a language
-                    model: backend.sourceLanguages
-                    textRole: "label"; valueRole: "code"
-                    onActivated: settingsDialog.pickSource(currentValue, "")
-                    onAccepted: if (find(editText) >= 0) settingsDialog.pickSource(valueAt(find(editText)), "")
+                    ComboBox {
+                        id: srcCombo
+                        objectName: "srcCombo"
+                        Layout.preferredWidth: 190
+                        implicitHeight: 40; topInset: 0; bottomInset: 0
+                        model: backend.sourceLanguages
+                        textRole: "label"; valueRole: "code"
+                        displayText: currentIndex >= 0 ? model[currentIndex].name : ""
+                        onActivated: settingsDialog.pickSource(currentValue, "")
+                    }
+                    Label { text: "→"; color: root.muted; font.pixelSize: 18 }
+                    ComboBox {
+                        id: dstCombo
+                        objectName: "dstCombo"
+                        Layout.preferredWidth: 190
+                        implicitHeight: 40; topInset: 0; bottomInset: 0
+                        model: settingsDialog.targets
+                        textRole: "label"; valueRole: "code"
+                        displayText: currentIndex >= 0 && model[currentIndex] ? model[currentIndex].name : ""
+                        onActivated: settingsDialog.loadPair()
+                    }
+                    Label {
+                        text: "offline"
+                        visible: settingsDialog.hasModels
+                        font.pixelSize: 11; color: root.accent
+                        leftPadding: 8; rightPadding: 8; topPadding: 2; bottomPadding: 2
+                        background: Rectangle { radius: 8; color: root.accentSoft }
+                        ToolTip.visible: offlineHover.hovered; ToolTip.delay: 400
+                        ToolTip.text: "A model runs on this computer: nothing is sent online"
+                        HoverHandler { id: offlineHover }
+                    }
                 }
-                Label { text: "To" }
-                ComboBox {
-                    id: dstCombo
-                    objectName: "dstCombo"
-                    Layout.fillWidth: true
-                    implicitHeight: 40; topInset: 0; bottomInset: 0
-                    editable: true
-                    model: settingsDialog.targets
-                    textRole: "label"; valueRole: "code"
-                    onActivated: settingsDialog.loadPair()
-                    onAccepted: if (find(editText) >= 0) { currentIndex = find(editText); settingsDialog.loadPair() }
-                }
-                Label { text: "· offline: a model runs on this computer, nothing is sent online"; color: root.muted; font.pixelSize: 12; Layout.columnSpan: 2; Layout.alignment: Qt.AlignRight }
 
                 Label { text: "Translators"; Layout.alignment: Qt.AlignTop; topPadding: 8 }
                 ColumnLayout {
