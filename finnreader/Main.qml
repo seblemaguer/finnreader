@@ -124,6 +124,10 @@ ApplicationWindow {
         }
         function onMessage(msg) { toast.show(msg) }
         function onDocChanged() { root.current = null; root.selectedId = ""; root.pageIndex = 0; pages.positionViewAtBeginning() }
+        function onMetadataConflict(adjacent, embedded) {
+            conflictDialog.adjacent = adjacent; conflictDialog.embedded = embedded
+            conflictDialog.open()
+        }
     }
 
     Component.onCompleted: {
@@ -656,6 +660,7 @@ ApplicationWindow {
             delayBox.value = cfg.hover_delay; continuousSwitch.checked = cfg.continuous
             for (let i = 0; i < gestureRows.count; i++) gestureRows.itemAt(i).reset()
             formatCombo.currentIndex = Math.max(0, backend.exportFormats.indexOf(cfg.export_format))
+            sharingSwitch.checked = cfg.save_mode === "embedded"
         }
         function interactions() {
             const out = {}
@@ -670,7 +675,8 @@ ApplicationWindow {
                 highlight_color: colorSwatch.color.toString(), highlight_opacity: opacitySlider.value,
                 hover_delay: delayBox.value,
                 continuous: continuousSwitch.checked, interactions: interactions(),
-                export_format: formatCombo.currentText
+                export_format: formatCombo.currentText,
+                save_mode: sharingSwitch.checked ? "embedded" : "adjacent"
             })
             if (root.current) { const w = root.current; root.current = null; root.setCurrent(w) }
         }
@@ -772,6 +778,19 @@ ApplicationWindow {
                     }
                 }
 
+                Section { text: "SAVING" }
+                Label { text: "Sharing" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Switch { id: sharingSwitch; objectName: "sharingSwitch" }
+                    Label {
+                        text: sharingSwitch.checked ? "vocabulary saved inside the PDF: share the PDF alone"
+                                                    : "vocabulary saved next to the PDF, in book.json"
+                        color: root.muted; font.pixelSize: 12
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    }
+                }
+
                 Section { text: "EXPORT" }
                 Label { text: "Format" }
                 ComboBox {
@@ -791,6 +810,52 @@ ApplicationWindow {
                     }
                     Button { text: "Edit…"; objectName: "editTemplate"; onClicked: templateDialog.open() }
                 }
+            }
+        }
+    }
+
+    // the PDF holds a vocabulary that differs from book.json next to it: the reader picks one
+    Dialog {
+        id: conflictDialog
+        objectName: "conflictDialog"
+        property int adjacent: 0
+        property int embedded: 0
+        property string choice: ""
+        title: "Two different vocabularies"
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        anchors.centerIn: parent
+        width: Math.min(520, root.width - 40)
+        background: Rectangle { color: root.surface; radius: 14 }
+        onAboutToShow: choice = ""
+        onClosed: backend.chooseMetadata(choice)   // "" (closed otherwise): the book is not opened
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 14
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "This PDF carries its own vocabulary, and it differs from the one saved next to it. "
+                      + "Which one do you want to keep? The other is replaced."
+            }
+            Button {
+                objectName: "useAdjacent"
+                Layout.fillWidth: true
+                text: "The one next to the PDF  (" + conflictDialog.adjacent + " words)"
+                onClicked: { conflictDialog.choice = "adjacent"; conflictDialog.close() }
+            }
+            Button {
+                objectName: "useEmbedded"
+                Layout.fillWidth: true
+                text: "The one inside the PDF  (" + conflictDialog.embedded + " words)"
+                onClicked: { conflictDialog.choice = "embedded"; conflictDialog.close() }
+            }
+            Button {
+                Layout.alignment: Qt.AlignRight
+                flat: true
+                text: "Cancel"
+                onClicked: conflictDialog.close()
             }
         }
     }

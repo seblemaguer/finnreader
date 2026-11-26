@@ -93,6 +93,51 @@ def test_lost_highlight_is_restored():
     assert len(backend(pdf).marks) == 3 and len(highlights(pdf)) == 3   # nothing more to restore
 
 
+def test_sharing_mode_embeds_the_vocabulary():
+    pdf = sample()
+    b = backend(pdf)
+    b.saveConfig({"save_mode": "embedded"})
+    b.toggleMark([w for w in b.pageWords(0) if w["text"] == "Talo"][0])
+    wait(lambda: b.marks and b.marks[0]["translation"])
+    assert not pdf.with_suffix(".json").exists()                      # sharing: nothing next to the PDF
+    assert d.load_embedded(pymupdf.open(pdf))["marks"][0]["translation"] == "TALO"
+    other = Path(tempfile.mkdtemp()) / "shared.pdf"                   # the PDF alone, e.g. sent to someone
+    other.write_bytes(pdf.read_bytes())
+    assert [m["translation"] for m in backend(other).marks] == ["TALO"]
+    check = subprocess.run(["qpdf", "--check", str(pdf)], capture_output=True, text=True)
+    assert check.returncode == 0, check.stdout + check.stderr       # a valid PDF for any viewer
+
+
+def test_differing_vocabularies_ask():
+    pdf = sample()
+    b = backend(pdf)
+    b.toggleMark([w for w in b.pageWords(0) if w["text"] == "Talo"][0])
+    b.saveConfig({"save_mode": "embedded"})                           # both copies now, the same
+    b.toggleMark([w for w in b.pageWords(0) if w["text"] == "vanha"][0])
+    assert d.same_marks(d.load_metadata(pdf), d.load_embedded(pymupdf.open(pdf)))  # json kept up to date
+    data = d.load_metadata(pdf)                                       # someone edits the copy next to it
+    data["marks"][0]["translation"] = "home"
+    pdf.with_suffix(".json").write_text(json.dumps(data))
+    b = m.Backend(config_path=fake_config())
+    asked = []
+    b.metadataConflict.connect(lambda a, e: asked.append((a, e)))
+    b.open(str(pdf))
+    assert asked == [(2, 2)] and b.pageCount == 0                     # waiting for the choice
+    b.chooseMetadata("adjacent")
+    assert b.pageCount == 2
+    assert [m["translation"] for m in b.marks if m["text"] == "Talo"] == ["home"]
+    assert d.load_embedded(pymupdf.open(pdf))["marks"][0]["translation"] == "home"  # the other copy replaced
+    b2 = m.Backend(config_path=fake_config())
+    b2.metadataConflict.connect(lambda a, e: asked.append((a, e)))
+    b2.open(str(pdf))
+    assert len(asked) == 1 and len(b2.marks) == 2                     # not asked again
+    data["marks"][0]["translation"] = "flat"                          # differ again, then cancel
+    pdf.with_suffix(".json").write_text(json.dumps(data))
+    b3 = m.Backend(config_path=fake_config())
+    b3.open(str(pdf)); b3.chooseMetadata("")
+    assert b3.doc is None and b3.marks == []
+
+
 def test_fixed_translation_wins():
     b = backend(sample())
     w = [w for w in b.pageWords(0) if w["text"] == "hiljai-"][0]

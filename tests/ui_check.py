@@ -156,6 +156,13 @@ def finish():
           "translator off: an unmarked word gets no translation")
     check(root.property("areaEnabled") is False, "translator off: no area selection")
     b.saveConfig({"translate": True}); app.processEvents()
+    answers = []
+    b.chooseMetadata = answers.append                                    # the dialog's answer, without reopening
+    b.metadataConflict.emit(2, 3); app.processEvents()
+    cdlg = root.findChild(QObject, "conflictDialog")
+    check(cdlg.property("visible") and cdlg.property("embedded") == 3, "differing vocabularies: the reader is asked")
+    root.findChild(QObject, "useEmbedded").clicked.emit(); QTest.qWait(400)
+    check(answers == ["embedded"] and not cdlg.property("visible"), "the choice is passed on")
     before = dict(b.cfg["interactions"])
     dlg = root.findChild(QObject, "settingsDialog"); dlg.open(); app.processEvents()
     dlg.accept(); app.processEvents()

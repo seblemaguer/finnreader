@@ -44,6 +44,10 @@ translation. You can keep marking words and type their translations yourself.
 Highlights are saved into the PDF itself, so other PDF readers show them too. The translations are saved in
 `book.json`, next to `book.pdf`.
 
+Want to share a book with its vocabulary? Turn on **Settings → Saving → Sharing**: the translations are then saved
+inside the PDF too, so the PDF alone is enough. Other PDF readers ignore them and show the book as usual. If a
+PDF's own vocabulary differs from the `book.json` next to it, FinnReader asks which one to keep.
+
 Already highlighted a book in another app? **Import** (toolbar) turns the highlights of your colour into
 vocabulary and translates them.
 

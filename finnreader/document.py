@@ -83,23 +83,137 @@ def load_metadata(pdf_path: PathLike) -> dict[str, Any]:
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
 
-def save_metadata(pdf_path: PathLike, marks: Mapping[str, Mark], **info: Any) -> None:
-    """Write the metadata of a PDF atomically (never a half-written file).
+def metadata(pdf_path: PathLike, marks: Mapping[str, Mark], **info: Any) -> dict[str, Any]:
+    """Build the metadata of a PDF, as stored next to it or inside it.
 
     Parameters
     ----------
     pdf_path : str or os.PathLike
         The PDF.
     marks : mapping of str to Mark
-        The marks, by id; they are written in reading order.
+        The marks, by id; they are stored in reading order.
     **info
         Extra top-level fields, e.g. ``source``, ``target`` and ``engines``.
+
+    Returns
+    -------
+    dict
+        The metadata.
     """
-    data = {"version": 2, "pdf": Path(pdf_path).name, **info,
+    return {"version": 2, "pdf": Path(pdf_path).name, **info,
             "marks": sorted(marks.values(), key=lambda m: _key_tuple(m["keys"][0]))}
+
+
+def save_metadata(pdf_path: PathLike, marks: Mapping[str, Mark], **info: Any) -> None:
+    """Write the metadata next to a PDF atomically (never a half-written file).
+
+    Parameters
+    ----------
+    pdf_path : str or os.PathLike
+        The PDF.
+    marks : mapping of str to Mark
+        The marks, by id.
+    **info
+        Extra top-level fields, see :func:`metadata`.
+    """
     tmp = metadata_path(pdf_path).with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.write_text(json.dumps(metadata(pdf_path, marks, **info), ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(metadata_path(pdf_path))
+
+
+# Inside the PDF, the metadata is a compressed stream referenced by a private key of the document
+# catalog. PDF viewers ignore catalog keys they do not know: not even an attachment is shown.
+EMBED_KEY = "FinnReader"
+
+
+def load_embedded(doc: pymupdf.Document) -> dict[str, Any]:
+    """Read the metadata stored inside a PDF.
+
+    Parameters
+    ----------
+    doc : pymupdf.Document
+        The open PDF.
+
+    Returns
+    -------
+    dict
+        The metadata, or an empty dict when the PDF has none.
+    """
+    kind, ref = doc.xref_get_key(doc.pdf_catalog(), EMBED_KEY)
+    if kind != "xref":
+        return {}
+    return json.loads(doc.xref_stream(int(ref.split()[0])).decode("utf-8"))
+
+
+def embed_metadata(doc: pymupdf.Document, data: Mapping[str, Any]) -> None:
+    """Store metadata inside a PDF, in memory: the caller saves the PDF.
+
+    Parameters
+    ----------
+    doc : pymupdf.Document
+        The open PDF.
+    data : mapping
+        The metadata, see :func:`metadata`.
+    """
+    kind, ref = doc.xref_get_key(doc.pdf_catalog(), EMBED_KEY)
+    if kind == "xref":
+        xref = int(ref.split()[0])
+    else:
+        xref = doc.get_new_xref()
+        doc.update_object(xref, "<<>>")
+        doc.xref_set_key(doc.pdf_catalog(), EMBED_KEY, f"{xref} 0 R")
+    doc.update_stream(xref, json.dumps(data, ensure_ascii=False).encode("utf-8"), compress=True)
+
+
+def same_marks(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Tell whether two metadata hold the same marks, translations included, in any order.
+
+    Parameters
+    ----------
+    a, b : mapping
+        Metadata, see :func:`metadata`.
+
+    Returns
+    -------
+    bool
+        True when they hold the same marks.
+    """
+    def norm(meta: Mapping[str, Any]) -> list[str]:
+        return sorted(json.dumps(m, sort_keys=True) for m in meta.get("marks", []))
+    return norm(a) == norm(b)
+
+
+def write_metadata(doc: pymupdf.Document, pdf_path: PathLike, marks: Mapping[str, Mark], embedded: bool,
+                   **info: Any) -> pymupdf.Document:
+    """Save the metadata where the save mode says, and update the other copy if there is one.
+
+    Keeping an existing copy up to date means the two only differ after changes made elsewhere,
+    e.g. in a shared copy of the PDF.
+
+    Parameters
+    ----------
+    doc : pymupdf.Document
+        The open PDF.
+    pdf_path : str or os.PathLike
+        Its path.
+    marks : mapping of str to Mark
+        The marks, by id.
+    embedded : bool
+        True to save inside the PDF (for sharing), False next to it.
+    **info
+        Extra top-level fields, see :func:`metadata`.
+
+    Returns
+    -------
+    pymupdf.Document
+        The document to use from now on: it is reopened when the PDF is saved.
+    """
+    if not embedded or metadata_path(pdf_path).exists():
+        save_metadata(pdf_path, marks, **info)
+    if embedded or doc.xref_get_key(doc.pdf_catalog(), EMBED_KEY)[0] == "xref":
+        embed_metadata(doc, metadata(pdf_path, marks, **info))
+        doc = save_pdf(doc, pdf_path)
+    return doc
 
 
 def _key_tuple(key: str) -> tuple[int, ...]:
@@ -260,7 +374,7 @@ def add_mark(doc: pymupdf.Document, page: int, words: Sequence[Word], color: str
     return make_mark(page, words, xref, color, **extra)
 
 
-def open_marks(doc: pymupdf.Document, pdf_path: PathLike, color: str, opacity: float,
+def open_marks(doc: pymupdf.Document, meta: Mapping[str, Any], color: str, opacity: float,
                **info: Any) -> tuple[dict[str, Mark], int]:
     """Read the marks of a PDF, adding the highlights missing from it.
 
@@ -272,8 +386,8 @@ def open_marks(doc: pymupdf.Document, pdf_path: PathLike, color: str, opacity: f
     ----------
     doc : pymupdf.Document
         The open PDF.
-    pdf_path : str or os.PathLike
-        Its path, to find the metadata.
+    meta : mapping
+        Its metadata, from next to it (:func:`load_metadata`) or inside it (:func:`load_embedded`).
     color : str
         Colour of the highlights added for migrated marks, ``#rrggbb``.
     opacity : float
@@ -288,7 +402,6 @@ def open_marks(doc: pymupdf.Document, pdf_path: PathLike, color: str, opacity: f
     migrated : int
         How many highlights were added: version 1 marks plus restored ones.
     """
-    meta = load_metadata(pdf_path)
     marks: dict[str, Mark] = {}
     restored = 0
     for m in meta.get("marks", []):

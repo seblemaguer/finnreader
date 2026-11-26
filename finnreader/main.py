@@ -119,11 +119,13 @@ class Backend(QObject):
     configChanged = Signal()
     _imported = Signal()
     _converted = Signal(str, str)  # pdf path, error
+    metadataConflict = Signal(int, int)  # marks next to the PDF, marks inside it: answer with chooseMetadata
 
     def __init__(self, config_path: str | os.PathLike[str] = config.PATH) -> None:
         super().__init__()
         self.doc: pymupdf.Document | None = None
         self.path: str | None = None
+        self._pending_open: tuple[str, pymupdf.Document, dict, dict] | None = None
         self._marks: dict[str, Mark] = {}
         self._cache: dict[CacheKey, str] = {}
         self._pending: set[CacheKey] = set()
@@ -212,7 +214,10 @@ class Backend(QObject):
         relevant = ("source", "target", "translators", "opus_model", "highlight_color", "highlight_opacity")
         if any(cfg[k] != self.cfg[k] for k in relevant):
             self._apply(cfg)
+        mode_changed = cfg["save_mode"] != self.cfg["save_mode"]
         self.cfg = cfg
+        if mode_changed and self.doc:
+            self._save_metadata()  # the open book gets its vocabulary in the new place at once
         self.configChanged.emit()
 
     @Property("QVariantMap", constant=True)
@@ -258,19 +263,65 @@ class Backend(QObject):
                 self.pool.submit(self._convert, path, str(pdf))
                 return
         try:
-            with DOC_LOCK:
-                self.doc = pymupdf.open(path)
-                marks, migrated = d.open_marks(self.doc, path, self.color, self.opacity,
-                                               source=self.source, target=self.target)
+            doc = pymupdf.open(path)
+            adjacent, embedded = d.load_metadata(path), d.load_embedded(doc)
         except Exception as e:  # noqa: BLE001 - show any open/parse error to the user
             self.message.emit(f"Cannot open {path}: {e}")
+            return
+        if adjacent and embedded and not d.same_marks(adjacent, embedded):
+            self._pending_open = (path, doc, adjacent, embedded)  # wait for chooseMetadata()
+            self.metadataConflict.emit(len(adjacent.get("marks", [])), len(embedded.get("marks", [])))
+            return
+        self._finish_open(path, doc, adjacent or embedded, sync=False)
+
+    @Slot(str)
+    def chooseMetadata(self, which: str) -> None:
+        """Open the PDF waiting for a choice between its two differing vocabularies.
+
+        The other copy is then overwritten, so the question is not asked again.
+
+        Parameters
+        ----------
+        which : str
+            ``"adjacent"`` for the JSON file next to the PDF, ``"embedded"`` for the copy inside it,
+            anything else to cancel opening.
+        """
+        if not self._pending_open:
+            return
+        path, doc, adjacent, embedded = self._pending_open
+        self._pending_open = None
+        if which in ("adjacent", "embedded"):
+            self._finish_open(path, doc, adjacent if which == "adjacent" else embedded, sync=True)
+
+    def _finish_open(self, path: str, doc: pymupdf.Document, meta: dict[str, object], sync: bool) -> None:
+        """Make an opened PDF the current document, with its marks.
+
+        Parameters
+        ----------
+        path : str
+            The PDF.
+        doc : pymupdf.Document
+            The PDF, open.
+        meta : dict
+            The metadata to use.
+        sync : bool
+            Save the metadata at once (after a choice between two differing copies).
+        """
+        try:
+            with DOC_LOCK:
+                self.doc = doc
+                marks, migrated = d.open_marks(self.doc, meta, self.color, self.opacity,
+                                               source=self.source, target=self.target)
+        except Exception as e:  # noqa: BLE001 - e.g. metadata of another PDF
+            self.message.emit(f"Cannot read the vocabulary of {path}: {e}")
             return
         self.path, self._words, self._marks = path, {}, marks
         if migrated:
             with DOC_LOCK:
                 self._save_pdf()
-            self._save_metadata()
             self.message.emit(f"Restored {migrated} highlight(s) in the PDF")
+        if migrated or sync:
+            self._save_metadata()
         self.docChanged.emit()
         self.marksChanged.emit()
 
@@ -533,12 +584,18 @@ class Backend(QObject):
             self._changed()
 
     def _save_metadata(self) -> None:
-        """Write the metadata next to the PDF; a failure is reported as a message."""
-        assert self.path
+        """Save the metadata as the save mode says; a failure is reported as a message.
+
+        ``save_mode: embedded`` (sharing) saves it inside the PDF, ``adjacent`` (default) next to it;
+        an existing copy in the other place is kept up to date.
+        """
+        assert self.doc and self.path
         try:
-            d.save_metadata(self.path, self._marks, source=self.source, target=self.target, engines=self.engines)
-        except OSError as e:
-            self.message.emit(f"Could not save metadata: {e}")
+            with DOC_LOCK:
+                self.doc = d.write_metadata(self.doc, self.path, self._marks, self.cfg["save_mode"] == "embedded",
+                                            source=self.source, target=self.target, engines=self.engines)
+        except Exception as e:  # noqa: BLE001 - disk full, read-only file, …
+            self.message.emit(f"Could not save the vocabulary: {e}")
 
     def _changed(self) -> None:
         """Save the metadata and tell QML that the marks changed."""

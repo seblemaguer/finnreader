@@ -22,10 +22,38 @@ from . import subtitles
 from .translators import DEFAULT_OPUS_MODEL, ENGINES, OPUS, load_plugins, translate
 
 
+def _metadata(doc: pymupdf.Document, pdf: Path) -> dict:
+    """Return the metadata of a PDF, from next to it or inside it.
+
+    Parameters
+    ----------
+    doc : pymupdf.Document
+        The open PDF.
+    pdf : Path
+        Its path.
+
+    Returns
+    -------
+    dict
+        The metadata; empty when there is none.
+
+    Raises
+    ------
+    RuntimeError
+        If both copies exist and differ: only the reader can ask which one to keep.
+    """
+    adjacent, embedded = d.load_metadata(pdf), d.load_embedded(doc)
+    if adjacent and embedded and not d.same_marks(adjacent, embedded):
+        raise RuntimeError("the vocabulary inside the PDF differs from the one next to it; "
+                           "open it in FinnReader to choose which one to keep")
+    return adjacent or embedded
+
+
 def import_one(pdf: Path, cfg: config.Config) -> str:
     """Turn the highlights of the configured colour into translated marks.
 
-    The metadata file is written; the PDF only when highlights of marks are missing from it.
+    The metadata is saved as ``save_mode`` says; the PDF is also written when highlights of marks
+    are missing from it.
 
     Parameters
     ----------
@@ -41,7 +69,7 @@ def import_one(pdf: Path, cfg: config.Config) -> str:
     """
     info = dict(source=cfg["source"], target=cfg["target"])
     doc = pymupdf.open(pdf)
-    marks, migrated = d.open_marks(doc, pdf, cfg["highlight_color"], cfg["highlight_opacity"], **info)
+    marks, migrated = d.open_marks(doc, _metadata(doc, pdf), cfg["highlight_color"], cfg["highlight_opacity"], **info)
     new = d.find_new_highlights(doc, marks, cfg["highlight_color"], **info)
     failed = 0
     for m in new:
@@ -52,9 +80,9 @@ def import_one(pdf: Path, cfg: config.Config) -> str:
             print(f"  {m['lookup']!r}: not translated ({e})", file=sys.stderr)
         marks[m["id"]] = m
     if migrated:
-        d.save_pdf(doc, pdf)
+        doc = d.save_pdf(doc, pdf)
     if new or migrated:
-        d.save_metadata(pdf, marks, engines=cfg["translators"], **info)
+        d.write_metadata(doc, pdf, marks, cfg["save_mode"] == "embedded", engines=cfg["translators"], **info)
     note = f", {migrated} restored in the PDF" if migrated else ""
     return f"{len(new)} new highlight(s) imported{note}" + (f", {failed} without translation" if failed else "")
 
@@ -77,7 +105,8 @@ def export_one(pdf: Path, cfg: config.Config, fmt: str) -> str:
         A one-line summary.
     """
     # migrated v1 marks only get an in-memory highlight here: export never writes the PDF or the JSON
-    marks, _ = d.open_marks(pymupdf.open(pdf), pdf, cfg["highlight_color"], cfg["highlight_opacity"])
+    doc = pymupdf.open(pdf)
+    marks, _ = d.open_marks(doc, _metadata(doc, pdf), cfg["highlight_color"], cfg["highlight_opacity"])
     out = export.output_path(pdf, fmt)
     out.write_text(export.render(pdf, marks, fmt, cfg["templates"].get(fmt)), encoding="utf-8")
     return f"-> {out} ({len(marks)} translated word(s))"

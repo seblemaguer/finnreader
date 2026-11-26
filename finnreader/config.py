@@ -40,6 +40,7 @@ DEFAULTS: Config = {
     "zoom": 1.0,                         # fraction of "fit width" (continuous) or "fit page" (page by page)
     "continuous": False,                 # False: one page at a time; True: scroll through all pages
     "translate": True,                   # False: no machine translation, only the translations of your marks
+    "save_mode": "adjacent",             # vocabulary in book.json next to the PDF; "embedded": inside it, for sharing
     "interactions": {                    # gesture -> action, see GESTURES
         "hover": "none",
         "click": "translate",
@@ -120,6 +121,8 @@ def problems(cfg: Config) -> list[str]:
             for g, a in cfg["interactions"].items() if g in GESTURES and a not in GESTURES[g]]
     if cfg["export_format"] not in FORMATS:
         out.append(f"export_format: {cfg['export_format']!r} is not one of {', '.join(FORMATS)}")
+    if cfg["save_mode"] not in ("adjacent", "embedded"):
+        out.append(f"save_mode: {cfg['save_mode']!r} is not adjacent or embedded (adjacent is used)")
     return out
 
 
