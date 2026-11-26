@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The toolbar: open, zoom and reading mode, page number, translator, import/export, sharing, panel, settings.
+// The toolbar: open, zoom and reading mode, page number, translator, undo/redo, import/export, sharing, panel, settings.
 ToolBar {
     id: bar
     required property var reader       // the window (Main.qml): its state and actions
@@ -85,6 +85,8 @@ ToolBar {
         ToolSeparator {}
 
         // vocabulary
+        IconButton { iconName: "undo"; text: "Undo (Ctrl+Z)"; enabled: backend.canUndo; onClicked: backend.undo() }
+        IconButton { iconName: "redo"; text: "Redo (Ctrl+Shift+Z)"; enabled: backend.canRedo; onClicked: backend.redo() }
         IconButton {
             iconName: "import"; text: "Import highlights of the configured colour"
             enabled: backend.pageCount > 0 && !backend.busy

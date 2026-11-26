@@ -38,6 +38,9 @@ continuous scrolling, and opens the vocabulary panel. For reading at night, choo
 
 Your translation of a word also shows wherever that word appears in the same book.
 
+Marked the wrong word, or changed a translation by mistake? **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z, or the
+toolbar arrows) step back and forth through your changes to the book's vocabulary and highlights.
+
 Ready to read with less help? Switch the translator off in the toolbar: only the words you marked still show a
 translation. You can keep marking words and type their translations yourself.
 

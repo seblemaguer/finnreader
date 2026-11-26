@@ -206,6 +206,31 @@ def test_translator_off():
     wait(lambda: ("ikkunat", "IKKUNAT") in got)
 
 
+def test_undo_redo():
+    pdf = sample()
+    b = backend(pdf)
+    w = [w for w in b.pageWords(0) if w["text"] == "Talo"][0]
+    assert not b.canUndo and not b.canRedo
+    b.toggleMark(w)
+    wait(lambda: b.marks and b.marks[0]["translation"])
+    mid = b.marks[0]["id"]
+    b.setTranslation(mid, "house")
+    b.removeMark(mid)
+    assert highlights(pdf) == [] and b.canUndo
+    b.undo()                                                           # unmark undone: highlight back, new id
+    assert [mk["translation"] for mk in b.marks] == ["house"] and len(highlights(pdf)) == 1
+    assert highlights(pdf)[0][1] == b.marks[0]["xref"]
+    b.undo()                                                           # the fix undone
+    assert b.marks[0]["translation"] == "TALO" and len(highlights(pdf)) == 1
+    b.undo()                                                           # the mark undone
+    assert b.marks == [] and highlights(pdf) == [] and not b.canUndo
+    b.redo(); b.redo()
+    assert b.marks[0]["translation"] == "house" and len(highlights(pdf)) == 1
+    assert json.loads(pdf.with_suffix(".json").read_text())["marks"][0]["translation"] == "house"
+    b.toggleMark(w)                                                    # a new change drops what could be redone
+    assert not b.canRedo and b.marks == []
+
+
 def test_migrate_v1():
     pdf = sample()
     w = [w for w in d.page_words(pymupdf.open(pdf)[0]) if w["text"] == "Talo"][0]

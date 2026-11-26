@@ -5,6 +5,7 @@ Running ``finnreader`` with ``import``, ``export`` or ``subtitles`` runs the bat
 """
 from __future__ import annotations
 
+import copy
 import os
 import sys
 import threading
@@ -135,6 +136,8 @@ class Backend(QObject):
         self.book = 0  # counts the books opened: the page cache belongs to one
         self._pending_open: tuple[str, pymupdf.Document, dict, dict] | None = None
         self._marks: dict[str, Mark] = {}
+        self._undo: list[dict[str, Mark]] = []  # earlier states of the marks, latest last
+        self._redo: list[dict[str, Mark]] = []
         self._cache: dict[CacheKey, str] = {}
         self._pending: set[CacheKey] = set()
         self._words: dict[int, list[Word]] = {}
@@ -373,6 +376,7 @@ class Backend(QObject):
             self.doc = doc
             self.book += 1
         self.path, self._words, self._marks = path, {}, marks
+        self._undo, self._redo = [], []
         if self.cfg["last_file"] != path:  # reopened at the next start, however it was opened
             self.saveConfig({"last_file": path})
         if migrated:
@@ -584,6 +588,7 @@ class Backend(QObject):
         assert self.doc
         page = int(w["key"].split(":")[0])
         words = d.with_hyphen_partner(self.pageWords(page), w)
+        self._step()
         with DOC_LOCK:
             m = d.add_mark(self.doc, page, words, self.color, self.opacity, source=self.source, target=self.target)
             self._save_pdf()
@@ -607,6 +612,7 @@ class Backend(QObject):
             The new translation.
         """
         if mid in self._marks and self._marks[mid]["translation"] != tr:
+            self._step()
             self._marks[mid] = self._marks.pop(mid)  # move to the end: the latest fix is the one reused
             self._marks[mid]["translation"] = tr
             self._changed()
@@ -655,6 +661,7 @@ class Backend(QObject):
             The new dictionary form.
         """
         if mid in self._marks and self._marks[mid].get("lemma") != lemma:
+            self._step()
             self._marks[mid]["lemma"] = lemma
             self._changed()
 
@@ -667,9 +674,10 @@ class Backend(QObject):
         mid : str
             The mark's id; nothing happens if it does not exist.
         """
-        m = self._marks.pop(mid, None)
-        if not m or not self.doc:
+        if mid not in self._marks or not self.doc:
             return
+        self._step()
+        m = self._marks.pop(mid)
         with DOC_LOCK:
             d.remove_highlight(self.doc[m["page"]], m["xref"])
             self._save_pdf()
@@ -692,6 +700,79 @@ class Backend(QObject):
             for m in hits:
                 m["translation"] = tr
             self._changed()
+
+    # ---- undo / redo ----------------------------------------------------
+    UNDO_LIMIT = 200
+
+    def _step(self) -> None:
+        """Remember the marks before a change made by the reader, so it can be undone."""
+        self._undo = [*self._undo[-self.UNDO_LIMIT + 1:], copy.deepcopy(self._marks)]
+        self._redo = []
+
+    @Property(bool, notify=marksChanged)
+    def canUndo(self) -> bool:
+        """Whether there is a change to undo."""
+        return bool(self._undo)
+
+    @Property(bool, notify=marksChanged)
+    def canRedo(self) -> bool:
+        """Whether there is an undone change to redo."""
+        return bool(self._redo)
+
+    @Slot()
+    def undo(self) -> None:
+        """Undo the last change to the marks: marking, unmarking, or fixing a translation or dictionary form."""
+        if self._undo and self.doc:
+            self._redo.append(copy.deepcopy(self._marks))
+            self._restore(self._undo.pop())
+
+    @Slot()
+    def redo(self) -> None:
+        """Redo the last undone change."""
+        if self._redo and self.doc:
+            self._undo.append(copy.deepcopy(self._marks))
+            self._restore(self._redo.pop())
+
+    def _restore(self, target: dict[str, Mark]) -> None:
+        """Make the marks and the PDF's highlights those of an earlier state.
+
+        A mark whose highlight is still in the PDF keeps it; the others get a new highlight, hence a new
+        id, and the highlights of marks not in `target` are deleted.
+
+        Parameters
+        ----------
+        target : dict of str to Mark
+            The state to restore; its marks are modified (new ids).
+        """
+        assert self.doc
+        cur = self._marks
+        # same id is not enough: a deleted highlight's xref can be reused by a new one elsewhere
+        kept = {mid for mid, m in target.items()
+                if mid in cur and (cur[mid]["page"], cur[mid]["rects"]) == (m["page"], m["rects"])}
+        pages: set[int] = set()
+        marks: dict[str, Mark] = {}
+        with DOC_LOCK:
+            for mid, m in cur.items():
+                if mid not in kept:
+                    d.remove_highlight(self.doc[m["page"]], m["xref"])
+                    pages.add(m["page"])
+            for mid, m in target.items():
+                if mid not in kept:
+                    m["xref"] = d.add_highlight(self.doc[m["page"]], m["rects"], m["color"], self.opacity)
+                    m["id"] = mid = str(m["xref"])
+                    pages.add(m["page"])
+                marks[mid] = m
+            if pages:
+                self._save_pdf()
+        self._marks = marks
+        for m in marks.values():  # answers that came after the state was saved, or were dropped with a new id
+            if "lemma" not in m:
+                self._find_lemma(m)
+            if not m["translation"]:
+                m["translation"] = self.cached(m["lookup"])
+        for page in pages:
+            self.pageModified.emit(page)
+        self._changed()
 
     def _save_metadata(self) -> None:
         """Save the metadata as the save mode says; a failure is reported as a message.
@@ -793,6 +874,8 @@ class Backend(QObject):
         found, self._import_result = self._import_result, []
         for m in found:
             self._marks[m["id"]] = m
+        if found:  # undoing past an import would delete highlights made in another app
+            self._undo, self._redo = [], []
         self._set_busy("")
         self.message.emit(f"Imported {len(found)} highlight(s) of colour {self.color}" if found
                           else f"No new highlights of colour {self.color} found")

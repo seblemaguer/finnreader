@@ -137,6 +137,8 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.ZoomIn]; onActivated: root.zoomBy(0.1) }
     Shortcut { sequences: [StandardKey.ZoomOut]; onActivated: root.zoomBy(-0.1) }
     Shortcut { sequence: "Ctrl+E"; onActivated: backend.exportDocument() }
+    Shortcut { sequences: [StandardKey.Undo]; onActivated: backend.undo() }  // a text field being edited keeps its own
+    Shortcut { sequences: [StandardKey.Redo]; onActivated: backend.redo() }
     Shortcut { sequence: "Escape"; onActivated: root.selectedId = "" }
 
     // ---- layout
