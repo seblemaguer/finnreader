@@ -177,6 +177,20 @@ def finish():
     saved = m.config.load(cfg_path)
     check(saved["interactions"] == before and saved["continuous"] is True and saved["translators"] == ["fake"],
           "Settings → Save writes interactions/continuous to the YAML unchanged")
+    check(saved["pairs"]["fi-en"]["translators"] == ["fake"], "the choice is remembered for fi → en")
+    # another pair: its own suggestion; back to fi → en: the remembered choice
+    src = root.findChild(QObject, "srcCombo")
+    codes = [e["code"] for e in m.languages.sources()]
+    dlg.open(); app.processEvents()
+    src.setProperty("currentIndex", codes.index("sv")); src.activated.emit(codes.index("sv")); app.processEvents()
+    dlg.accept(); app.processEvents()
+    check((b.cfg["source"], b.cfg["target"]) == ("sv", "en") and "opus-mt" in b.cfg["translators"]
+          and b.cfg["opus_model"] == "Helsinki-NLP/opus-mt-sv-en", f"switching to Swedish suggests its offline model ({b.cfg['translators']})")
+    dlg.open(); app.processEvents()
+    src.setProperty("currentIndex", codes.index("fi")); src.activated.emit(codes.index("fi")); app.processEvents()
+    dlg.accept(); app.processEvents()
+    check((b.cfg["source"], b.cfg["target"]) == ("fi", "en") and b.cfg["translators"] == ["fake"],
+          "back to Finnish: the earlier choice comes back")
     tdlg = root.findChild(QObject, "templateDialog"); tdlg.open(); app.processEvents()
     area = root.findChild(QObject, "templateArea")
     check(area.property("text") == saved["templates"]["org"], "template dialog shows the saved template")

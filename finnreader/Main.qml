@@ -690,8 +690,8 @@ ApplicationWindow {
         standardButtons: Dialog.Save | Dialog.Cancel
         background: Rectangle { color: root.surface; radius: 14 }
         onAboutToShow: {   // not onOpened: that fires after the open animation, too late if Save is quick
-            srcField.text = cfg.source; dstField.text = cfg.target
-            enginesField.text = cfg.translators.join(", "); opusField.text = cfg.opus_model
+            srcCombo.currentIndex = srcCombo.indexOfValue(cfg.source)
+            pickSource(cfg.source, cfg.target)
             colorSwatch.color = cfg.highlight_color; opacitySlider.value = cfg.highlight_opacity
             delayBox.value = cfg.hover_delay; continuousSwitch.checked = cfg.continuous
             for (let i = 0; i < gestureRows.count; i++) gestureRows.itemAt(i).reset()
@@ -703,11 +703,42 @@ ApplicationWindow {
             for (let i = 0; i < gestureRows.count; i++) out[gestureRows.itemAt(i).modelData] = gestureRows.itemAt(i).value
             return out
         }
+        // ---- languages: the target list follows the source, the tools follow the pair
+        property var targets: []
+        property var info: ({})
+        readonly property bool hasModels: (info.models || []).length > 0
+        function pickSource(code, target) {
+            const want = target || dstCombo.currentValue
+            targets = backend.targetLanguages(code)
+            let i = targets.findIndex(t => t.code === want)
+            if (i < 0) i = targets.findIndex(t => t.code === "en")
+            dstCombo.currentIndex = Math.max(0, i)
+            loadPair()
+        }
+        function loadPair() {
+            info = backend.pairInfo(srcCombo.currentValue, dstCombo.currentValue)
+            toolModel.clear()
+            for (const t of info.tools) toolModel.append(t)
+            const i = (info.models || []).findIndex(m => m.name === info.opus_model)
+            modelCombo.currentIndex = Math.max(0, i)
+            if (i < 0 && info.opus_model) modelCombo.editText = info.opus_model   // a model of your own
+        }
+        function chosenModel() {
+            const i = modelCombo.find(modelCombo.editText)
+            return i >= 0 ? modelCombo.valueAt(i) : modelCombo.editText.trim()
+        }
+        function chosenTranslators() {
+            const out = []
+            for (let i = 0; i < toolModel.count; i++) if (toolModel.get(i).use) out.push(toolModel.get(i).name)
+            return out
+        }
         onAccepted: {
+            const src = srcCombo.currentValue, dst = dstCombo.currentValue
+            const choice = { translators: chosenTranslators(), opus_model: hasModels ? chosenModel() : "" }
             backend.saveConfig({
-                source: srcField.text.trim(), target: dstField.text.trim(),
-                translators: enginesField.text.split(",").map(e => e.trim()).filter(e => e),
-                opus_model: opusField.text.trim(),
+                source: src, target: dst,
+                translators: choice.translators, opus_model: choice.opus_model,
+                pairs: Object.assign({}, cfg.pairs, { [src + "-" + dst]: choice }),
                 highlight_color: colorSwatch.color.toString(), highlight_opacity: opacitySlider.value,
                 hover_delay: delayBox.value,
                 continuous: continuousSwitch.checked, interactions: interactions(),
@@ -727,27 +758,111 @@ ApplicationWindow {
                 columnSpacing: 16
                 rowSpacing: 6
 
-                Section { text: "TRANSLATION"; topPadding: 0 }
-                Label { text: "Languages" }
-                RowLayout {
+                Section { text: "LANGUAGES"; topPadding: 0 }
+                Label { text: "From" }
+                ComboBox {
+                    id: srcCombo
+                    objectName: "srcCombo"
                     Layout.fillWidth: true
-                    Field { id: srcField; hint: "fi"; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignHCenter }
-                    Label { text: "→"; color: root.muted }
-                    Field { id: dstField; hint: "en"; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignHCenter }
+                    implicitHeight: 40; topInset: 0; bottomInset: 0
+                    editable: true   // type a few letters to jump to a language
+                    model: backend.sourceLanguages
+                    textRole: "label"; valueRole: "code"
+                    onActivated: settingsDialog.pickSource(currentValue, "")
+                    onAccepted: if (find(editText) >= 0) settingsDialog.pickSource(valueAt(find(editText)), "")
                 }
-                Label { text: "Translators" }
-                Field {
-                    id: enginesField; Layout.fillWidth: true
-                    hint: "opus-mt, google, mymemory"
-                    ToolTip.visible: hovered; ToolTip.delay: 500
-                    ToolTip.text: "Tried in order until one succeeds. Available: " + backend.translatorNames.join(", ")
+                Label { text: "To" }
+                ComboBox {
+                    id: dstCombo
+                    objectName: "dstCombo"
+                    Layout.fillWidth: true
+                    implicitHeight: 40; topInset: 0; bottomInset: 0
+                    editable: true
+                    model: settingsDialog.targets
+                    textRole: "label"; valueRole: "code"
+                    onActivated: settingsDialog.loadPair()
+                    onAccepted: if (find(editText) >= 0) { currentIndex = find(editText); settingsDialog.loadPair() }
                 }
-                Label { text: "opus-mt model" }
-                Field {
-                    id: opusField; Layout.fillWidth: true
-                    hint: backend.defaultOpusModel
-                    ToolTip.visible: hovered; ToolTip.delay: 500
-                    ToolTip.text: "Hugging Face model name or local directory; {SRC} and {TGT} are replaced by the languages."
+                Label { text: "· offline: a model runs on this computer, nothing is sent online"; color: root.muted; font.pixelSize: 12; Layout.columnSpan: 2; Layout.alignment: Qt.AlignRight }
+
+                Label { text: "Translators"; Layout.alignment: Qt.AlignTop; topPadding: 8 }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Label {
+                        visible: toolModel.count === 0
+                        text: "No translator for this pair"
+                        color: root.muted; topPadding: 8
+                    }
+                    Repeater {
+                        model: ListModel { id: toolModel }
+                        RowLayout {
+                            id: toolRow
+                            required property int index
+                            required property string name
+                            required property string kind
+                            required property bool use
+                            Layout.fillWidth: true
+                            CheckBox {
+                                text: toolRow.name
+                                checked: toolRow.use
+                                onToggled: toolModel.setProperty(toolRow.index, "use", checked)
+                            }
+                            Label {   // where it runs
+                                text: toolRow.kind
+                                font.pixelSize: 11
+                                color: toolRow.kind === "offline" ? root.accent : root.muted
+                                leftPadding: 8; rightPadding: 8; topPadding: 2; bottomPadding: 2
+                                background: Rectangle { radius: 8; color: toolRow.kind === "offline" ? root.accentSoft : "#f0efeb" }
+                            }
+                            Item { Layout.fillWidth: true }
+                            ToolButton {
+                                text: "▲"; enabled: toolRow.index > 0
+                                onClicked: toolModel.move(toolRow.index, toolRow.index - 1, 1)
+                                ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: "Try earlier"
+                            }
+                            ToolButton {
+                                text: "▼"; enabled: toolRow.index < toolModel.count - 1
+                                onClicked: toolModel.move(toolRow.index, toolRow.index + 1, 1)
+                                ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: "Try later"
+                            }
+                        }
+                    }
+                    Label {
+                        visible: toolModel.count > 1
+                        text: "Tried from the top until one succeeds."
+                        color: root.muted; font.pixelSize: 12
+                    }
+                }
+
+                Label { text: "Offline model"; visible: settingsDialog.hasModels }
+                ColumnLayout {
+                    visible: settingsDialog.hasModels
+                    Layout.fillWidth: true
+                    spacing: 2
+                    ComboBox {
+                        id: modelCombo
+                        objectName: "modelCombo"
+                        Layout.fillWidth: true
+                        implicitHeight: 40; topInset: 0; bottomInset: 0
+                        editable: true   // or the name of another Hugging Face model, or a local folder
+                        model: settingsDialog.info.models || []
+                        textRole: "label"; valueRole: "name"
+                    }
+                    Label {
+                        readonly property var m: (settingsDialog.info.models || [])[modelCombo.currentIndex]
+                        text: m && modelCombo.editText === modelCombo.currentText
+                              ? (m.downloaded ? "✓ on this computer" : "downloaded the first time it is used (300 MB to 1 GB)")
+                              : "a Hugging Face model name or a folder"
+                        color: root.muted; font.pixelSize: 12
+                    }
+                }
+
+                Label { text: "Dictionary form" }
+                Label {
+                    text: settingsDialog.info.dictionary ? "✓ available for " + srcCombo.currentText.split(" (")[0]
+                                                        : "not available for " + srcCombo.currentText.split(" (")[0]
+                    color: root.muted
                 }
 
                 Section { text: "HIGHLIGHT" }

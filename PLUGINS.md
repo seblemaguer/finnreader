@@ -16,7 +16,14 @@ Built-in translators:
 | `mymemory` | online  | MyMemory via `deep-translator`                                            |
 
 You can add more in two ways: a **command** (any program) or a **Python plugin** (any library).
-Settings → *Translators* shows every available name in its tooltip.
+They appear in Settings → *Translators* for every language pair (FinnReader cannot know which languages they
+support), unticked until you turn them on.
+
+The list of opus-mt models offered in Settings is a snapshot of the Hugging Face hub. To refresh it:
+
+```bash
+uv run python -m finnreader.languages
+```
 
 ## The contract
 

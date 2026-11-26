@@ -8,7 +8,8 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 ROOT = Path(SPECPATH).parent
 PKG = ROOT / "finnreader"
 
-datas = [(str(PKG / "Main.qml"), "finnreader"), (str(PKG / "icons"), "finnreader/icons")]
+datas = [(str(PKG / "Main.qml"), "finnreader"), (str(PKG / "icons"), "finnreader/icons"),
+         (str(PKG / "opus_models.json"), "finnreader")]
 datas += collect_data_files("simplemma")  # its dictionaries (dictionary forms), every language: ~19 MB
 hiddenimports = ["finnreader.cli", "finnreader.subtitles", "simplemma"]
 try:  # offline extra installed: bundle opus-mt (torch makes the app ~1 GB)

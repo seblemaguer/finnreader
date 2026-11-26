@@ -22,6 +22,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from . import config
 from . import document as d
 from . import export
+from . import languages
 from . import subtitles
 from .config import Config
 from .document import Mark, Word
@@ -240,6 +241,50 @@ class Backend(QObject):
     def defaultOpusModel(self) -> str:
         """The default opus-mt model name."""
         return DEFAULT_OPUS_MODEL
+
+    @Property(list, constant=True)
+    def sourceLanguages(self) -> list[dict[str, object]]:
+        """The languages something can translate from, see :func:`finnreader.languages.sources`."""
+        return languages.sources()
+
+    @Slot(str, result=list)
+    def targetLanguages(self, source: str) -> list[dict[str, object]]:
+        """List the languages something can translate a language into.
+
+        Parameters
+        ----------
+        source : str
+            Language code.
+
+        Returns
+        -------
+        list of dict
+            See :func:`finnreader.languages.targets`.
+        """
+        return languages.targets(source, ENGINES)
+
+    @Slot(str, str, result="QVariantMap")
+    def pairInfo(self, source: str, target: str) -> dict[str, object]:
+        """Describe the tools of a language pair and the choice to show for it.
+
+        The choice saved for the pair wins; the pair in use falls back on the current settings;
+        any other pair gets a suggestion.
+
+        Parameters
+        ----------
+        source, target : str
+            Language codes.
+
+        Returns
+        -------
+        dict
+            See :func:`finnreader.languages.pair`.
+        """
+        remembered = self.cfg["pairs"].get(f"{source}-{target}")
+        if not remembered and (source, target) == (self.cfg["source"], self.cfg["target"]):
+            model = (self.cfg["opus_model"] or DEFAULT_OPUS_MODEL).replace("{SRC}", source).replace("{TGT}", target)
+            remembered = {"translators": self.cfg["translators"], "opus_model": model}
+        return languages.pair(source, target, ENGINES, remembered)
 
     # ---- document -------------------------------------------------------
     @Slot(str)

@@ -74,11 +74,13 @@ uv run finnreader subtitles film.mkv        # make film.pdf, without opening the
 
 Everything is in **Settings**, and saved in `~/.config/finnreader/config.yaml`, which you can also edit by hand.
 
-- **Languages**: Finnish to English by default.
-- **Translators**: by default the offline model, opus-mt. You can add Google or MyMemory (online) as fallbacks,
-  or your own dictionary or program: see [PLUGINS.md](PLUGINS.md).
-
-For a language pair without an opus-mt model, change the model name in Settings or use an online translator.
+- **Languages**: Finnish to English by default. The lists only offer what your translators can do, and mark
+  the pairs that work offline. Type a few letters to find a language.
+- **Translators**: those that can translate the chosen pair, tried from the top. Tick the ones to use and
+  reorder them. For a new pair FinnReader suggests the offline model when there is one, else the online
+  services. Your choice is remembered for each pair.
+- **Offline model**: some pairs have several, e.g. a larger, better one for Finnish to English.
+- Your own dictionary or program can be a translator too: see [PLUGINS.md](PLUGINS.md).
 
 ## Development
 
@@ -86,6 +88,7 @@ For a language pair without an opus-mt model, change the model name in Settings 
 QT_QPA_PLATFORM=offscreen uv run python tests/test_document.py
 QT_QPA_PLATFORM=offscreen uv run python tests/test_backend.py
 QT_QPA_PLATFORM=offscreen uv run python tests/test_subtitles.py
+uv run python tests/test_languages.py
 QT_QPA_PLATFORM=offscreen uv run python tests/ui_check.py /tmp/shot.png
 ```
 

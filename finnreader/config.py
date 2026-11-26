@@ -33,6 +33,7 @@ DEFAULTS: Config = {
     "target": "en",
     "translators": ["opus-mt"],          # tried in order: opus-mt (offline), google, mymemory, plugins, commands
     "commands": {},                      # name -> argv with {SRC} {TGT} {TEXT}: command-line translators
+    "pairs": {},                         # "fi-en" -> {translators, opus_model}: the choice made for each pair
     "opus_model": DEFAULT_OPUS_MODEL,    # {SRC}/{TGT} replaced; HF model name or local directory
     "highlight_color": "#ffd54f",        # new highlights, and the colour picked up by import
     "highlight_opacity": 0.45,
