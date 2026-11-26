@@ -81,6 +81,7 @@ ApplicationWindow {
     readonly property var currentMark: current ? markByKey[current.key] || null : null
     // a marked word always shows its (possibly hand-fixed) translation
     readonly property string shownTr: (currentMark && currentMark.translation) || currentTr
+    readonly property string shownLemma: (currentMark && currentMark.lemma) || ""   // dictionary form, marked words only
     property string selectedId: ""      // marked word shown in the footer editor
     readonly property var selectedMark: marks.find(m => m.id === selectedId) || null
     readonly property int currentPage: Math.max(0, pages.indexAt(pages.width / 2, pages.contentY + pages.height / 3))
@@ -237,6 +238,12 @@ ApplicationWindow {
             }
             IconButton { iconName: "export"; text: "Export to " + cfg.export_format + " (Ctrl+E)"; enabled: backend.pageCount > 0; onClicked: backend.exportDocument() }
             IconButton {
+                iconName: "share"; objectName: "sharingToggle"
+                text: checked ? "Sharing: vocabulary saved inside the PDF" : "Vocabulary saved next to the PDF (click to share it inside the PDF)"
+                checkable: true; checked: cfg.save_mode === "embedded"
+                onToggled: backend.saveConfig({ save_mode: checked ? "embedded" : "adjacent" })
+            }
+            IconButton {
                 iconName: "panel"; text: "Vocabulary (" + root.marks.length + ")"
                 checkable: true; checked: root.panelVisible; onToggled: root.panelVisible = checked
             }
@@ -338,9 +345,18 @@ ApplicationWindow {
                             y: bubbleBox.below ? -4 : parent.height - 6
                         }
                         Rectangle { anchors.fill: parent; color: "#263238"; radius: 6 }
-                        Label {
-                            id: bubble; anchors.centerIn: parent; text: root.shownTr; color: "white"; font.pixelSize: 15
-                            width: Math.min(implicitWidth, paper.width - 40); wrapMode: Text.Wrap   // an area's translation can be long
+                        Column {
+                            id: bubble; anchors.centerIn: parent
+                            // a marked word: its dictionary form above the translation
+                            Label {
+                                visible: text !== ""
+                                text: root.shownLemma
+                                color: "#b0bec5"; font.pixelSize: 12; font.italic: true
+                            }
+                            Label {
+                                text: root.shownTr; color: "white"; font.pixelSize: 15
+                                width: Math.min(implicitWidth, paper.width - 40); wrapMode: Text.Wrap   // an area's translation can be long
+                            }
                         }
                     }
 
@@ -532,7 +548,12 @@ ApplicationWindow {
                             anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 6 }
                             spacing: 0
                             RowLayout {
-                                Label { text: item.modelData.lookup; font.pixelSize: 15; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
+                                Label { text: item.modelData.lookup; font.pixelSize: 15; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                                Label {   // dictionary form
+                                    text: item.modelData.lemma && item.modelData.lemma !== item.modelData.lookup.toLowerCase() ? item.modelData.lemma : ""
+                                    color: root.muted; font.pixelSize: 13; font.italic: true
+                                    elide: Text.ElideRight; Layout.fillWidth: true
+                                }
                                 Label { text: "p. " + (item.modelData.page + 1); color: root.muted; font.pixelSize: 12 }
                                 IconButton {
                                     iconName: "trash"; text: "Unmark"
@@ -605,6 +626,21 @@ ApplicationWindow {
                     spacing: 8
                     Rectangle { width: 12; height: 12; radius: 3; color: cfg.highlight_color }
                     Label { text: root.selectedMark ? root.selectedMark.lookup : ""; font.weight: Font.DemiBold }
+                    TextField {
+                        id: lemmaField
+                        objectName: "lemmaField"
+                        Layout.preferredWidth: 140
+                        text: root.selectedMark ? root.selectedMark.lemma || "" : ""
+                        placeholderText: text ? "" : "dictionary form…"
+                        font.italic: true
+                        selectByMouse: true
+                        topPadding: 4; bottomPadding: 4
+                        background: Rectangle { radius: 6; color: "white"; border.color: lemmaField.activeFocus ? root.accent : root.line }
+                        leftPadding: 8; rightPadding: 8
+                        onEditingFinished: if (root.selectedMark) backend.setLemma(root.selectedId, text)
+                        Keys.onEscapePressed: { text = root.selectedMark.lemma || ""; focus = false }
+                        ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: "Dictionary form"
+                    }
                     TextField {
                         id: fixField
                         Layout.preferredWidth: 240

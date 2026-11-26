@@ -79,9 +79,10 @@ def import_one(pdf: Path, cfg: config.Config) -> str:
             failed += 1
             print(f"  {m['lookup']!r}: not translated ({e})", file=sys.stderr)
         marks[m["id"]] = m
+    lemmas = d.add_dictionary_forms(marks, cfg["source"])
     if migrated:
         doc = d.save_pdf(doc, pdf)
-    if new or migrated:
+    if new or migrated or lemmas:
         d.write_metadata(doc, pdf, marks, cfg["save_mode"] == "embedded", engines=cfg["translators"], **info)
     note = f", {migrated} restored in the PDF" if migrated else ""
     return f"{len(new)} new highlight(s) imported{note}" + (f", {failed} without translation" if failed else "")

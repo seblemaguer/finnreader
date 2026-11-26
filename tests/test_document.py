@@ -25,6 +25,12 @@ def test_long_date():
     assert export.long_date(datetime.date(2027, 1, 1)) == "1 January 2027"
 
 
+def test_dictionary_form():
+    assert d.dictionary_form("ikkunat", "fi") == "ikkuna"
+    assert d.dictionary_form("Talo oli", "fi") == "talo olla"      # each word of a phrase
+    assert d.dictionary_form("ikkunat", "zz") == ""                # language not supported
+
+
 def test_annotate():
     assert d.annotate("talo,", "house") == "talo[house],"
     assert d.annotate("”Tule!”", "come") == "”Tule[come]!”"

@@ -170,6 +170,7 @@ class Backend(QObject):
         OPUS.template = cfg["opus_model"] or DEFAULT_OPUS_MODEL
         if hasattr(ENGINES[self.engines[0]], "load"):
             self.pool.submit(self._preload)  # load the model now, not on the first word
+        self.pool.submit(d.dictionary_form, "", self.source)  # same for the dictionary (~4 s the first time)
 
     def _preload(self) -> None:
         """Load the first translator's model, in a worker thread."""
@@ -320,7 +321,7 @@ class Backend(QObject):
             with DOC_LOCK:
                 self._save_pdf()
             self.message.emit(f"Restored {migrated} highlight(s) in the PDF")
-        if migrated or sync:
+        if d.add_dictionary_forms(marks, self.source) or migrated or sync:
             self._save_metadata()
         self.docChanged.emit()
         self.marksChanged.emit()
@@ -526,6 +527,7 @@ class Backend(QObject):
             m = d.add_mark(self.doc, page, words, self.color, self.opacity, source=self.source, target=self.target)
             self._save_pdf()
         self._marks[m["id"]] = m
+        m["lemma"] = d.dictionary_form(m["lookup"], self.source)
         m["translation"] = self.cached(m["lookup"])
         if not m["translation"]:
             self.translate(m["lookup"])
@@ -546,6 +548,21 @@ class Backend(QObject):
         if mid in self._marks and self._marks[mid]["translation"] != tr:
             self._marks[mid] = self._marks.pop(mid)  # move to the end: the latest fix is the one reused
             self._marks[mid]["translation"] = tr
+            self._changed()
+
+    @Slot(str, str)
+    def setLemma(self, mid: str, lemma: str) -> None:
+        """Set a mark's dictionary form by hand.
+
+        Parameters
+        ----------
+        mid : str
+            The mark's id.
+        lemma : str
+            The new dictionary form.
+        """
+        if mid in self._marks and self._marks[mid].get("lemma") != lemma:
+            self._marks[mid]["lemma"] = lemma
             self._changed()
 
     @Slot(str)
@@ -671,6 +688,7 @@ class Backend(QObject):
                 self._set_busy(f"Translating imported highlights {i}/{len(found)}…")
                 tr = self._translate_sync(self._key(m["lookup"]))
                 m["translation"] = "" if tr.startswith("⚠") else tr
+                m["lemma"] = d.dictionary_form(m["lookup"], self.source)
         except Exception as e:  # noqa: BLE001
             self.message.emit(f"Import failed: {e}")
         self._import_result = found

@@ -105,6 +105,9 @@ def step2():
     QTest.mouseRelease(root, Qt.LeftButton, Qt.NoModifier, center(word("punainen."))); app.processEvents()
     check(len(b.marks) == 1 and root.property("selectedId") == b.marks[0]["id"], "holding a word 2 s marks and selects it")
     check(shown() == 0 and var(root.property("current"))["text"] == "punainen.", "the hold is not also a click or an area")
+    from PySide6.QtCore import QObject
+    check(root.property("shownLemma") == "punainen" and root.findChild(QObject, "lemmaField").property("text") == "punainen",
+          "a marked word shows its dictionary form in the bubble and the editor")
     b.setTranslation(root.property("selectedId"), "crimson"); app.processEvents()
     sm = var(root.property("selectedMark"))
     check(bool(sm) and sm["translation"] == "crimson", "footer editor sees fixed translation")
@@ -156,6 +159,11 @@ def finish():
           "translator off: an unmarked word gets no translation")
     check(root.property("areaEnabled") is False, "translator off: no area selection")
     b.saveConfig({"translate": True}); app.processEvents()
+    share = root.findChild(QObject, "sharingToggle")
+    share.toggle(); share.toggled.emit(); app.processEvents()
+    check(b.cfg["save_mode"] == "embedded", "the toolbar switch turns sharing on")
+    share.toggle(); share.toggled.emit(); app.processEvents()
+    check(b.cfg["save_mode"] == "adjacent", "and off again")
     answers = []
     b.chooseMetadata = answers.append                                    # the dialog's answer, without reopening
     b.metadataConflict.emit(2, 3); app.processEvents()

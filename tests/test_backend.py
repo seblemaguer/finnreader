@@ -138,6 +138,20 @@ def test_differing_vocabularies_ask():
     assert b3.doc is None and b3.marks == []
 
 
+def test_dictionary_form_of_marks():
+    pdf = sample()
+    b = backend(pdf)
+    b.toggleMark([w for w in b.pageWords(0) if w["text"] == "ikkunat"][0])
+    assert b.marks[0]["lemma"] == "ikkuna"
+    b.setLemma(b.marks[0]["id"], "ikkuna (n.)")                        # fixed by hand
+    assert [m["lemma"] for m in backend(pdf).marks] == ["ikkuna (n.)"]
+    data = d.load_metadata(pdf)                                        # a mark from an older version
+    del data["marks"][0]["lemma"]
+    pdf.with_suffix(".json").write_text(json.dumps(data))
+    assert [m["lemma"] for m in backend(pdf).marks] == ["ikkuna"]
+    assert d.load_metadata(pdf)["marks"][0]["lemma"] == "ikkuna"       # and saved
+
+
 def test_fixed_translation_wins():
     b = backend(sample())
     w = [w for w in b.pageWords(0) if w["text"] == "hiljai-"][0]

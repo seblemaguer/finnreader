@@ -27,8 +27,8 @@ Prefer an app you can just double-click? See [packaging/README.md](packaging/REA
 |---|---|
 | Click a word | See its translation in a bubble |
 | Hold, then drag over some text | Translate the whole passage (Shift+drag with a mouse) |
-| Hold a word for 2 seconds | Highlight it and keep it in your vocabulary (again to remove it) |
-| Click a highlighted word | Fix its translation in the bottom bar (Enter to save) |
+| Hold a word for 2 seconds | Highlight it and keep it in your vocabulary, with its dictionary form (again to remove it) |
+| Click a highlighted word | Fix its dictionary form or translation in the bottom bar (Enter to save) |
 | Click the left or right margin, or swipe | Turn the page |
 
 All of these can be changed in **Settings → Interactions**. The toolbar switches between one page at a time and
@@ -44,7 +44,7 @@ translation. You can keep marking words and type their translations yourself.
 Highlights are saved into the PDF itself, so other PDF readers show them too. The translations are saved in
 `book.json`, next to `book.pdf`.
 
-Want to share a book with its vocabulary? Turn on **Settings → Saving → Sharing**: the translations are then saved
+Want to share a book with its vocabulary? Turn on **Sharing** (the share button in the toolbar): the translations are then saved
 inside the PDF too, so the PDF alone is enough. Other PDF readers ignore them and show the book as usual. If a
 PDF's own vocabulary differs from the `book.json` next to it, FinnReader asks which one to keep.
 

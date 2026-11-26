@@ -8,7 +8,7 @@ A *word* is a dict built by :func:`page_words`: ``x0 y0 x1 y1`` (PDF points), ``
 A *mark* is a dict built by :func:`make_mark`: everything about a marked word except the highlight
 itself, which is a PDF annotation. Its keys are ``id``, ``xref`` (of the highlight annotation),
 ``page``, ``keys`` (of its words), ``rects`` (word boxes, PDF points), ``text``, ``lookup``,
-``translation``, ``color``, and optionally ``source`` and ``target``.
+``translation``, ``lemma`` (dictionary form), ``color``, and optionally ``source`` and ``target``.
 """
 from __future__ import annotations
 
@@ -32,6 +32,49 @@ ABBREVIATIONS = {"esim", "mm", "jne", "ns", "nk", "ym", "yms", "tms", "ks", "vrt
                  "klo", "prof", "tri", "ent", "os", "ao", "em", "huom", "kpl", "vs", "e.g", "i.e", "mr", "mrs", "dr"}
 SENT_END = re.compile(r"[.!?…]+[”\"’»)\]]*$")
 OPENERS = "–—”\"«»(‘’"  # characters that may open a new sentence (dialog dashes, Finnish quotes)
+
+
+def dictionary_form(text: str, lang: str) -> str:
+    """Return the dictionary form (lemma) of a word or of each word of a phrase.
+
+    Parameters
+    ----------
+    text : str
+        A word or a short phrase, without punctuation (a mark's ``lookup``).
+    lang : str
+        Language code, e.g. ``"fi"``. The first call for a language loads its data (a few seconds).
+
+    Returns
+    -------
+    str
+        e.g. ``"ikkuna"`` for ``"ikkunat"``; empty when the language is not supported.
+    """
+    import simplemma  # here: its data is only loaded when a dictionary form is needed
+    try:
+        return " ".join(simplemma.lemmatize(w, lang=lang) for w in text.split())
+    except ValueError:  # language not supported
+        return ""
+
+
+def add_dictionary_forms(marks: Mapping[str, Mark], lang: str) -> int:
+    """Give a dictionary form to the marks that have none (made by older versions).
+
+    Parameters
+    ----------
+    marks : mapping of str to Mark
+        The marks; changed in place.
+    lang : str
+        Language code used for marks that do not record their own ``source``.
+
+    Returns
+    -------
+    int
+        How many marks got one.
+    """
+    missing = [m for m in marks.values() if "lemma" not in m]
+    for m in missing:
+        m["lemma"] = dictionary_form(m["lookup"], m.get("source") or lang)
+    return len(missing)
 
 
 def clean(text: str) -> str:
