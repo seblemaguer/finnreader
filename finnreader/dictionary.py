@@ -6,7 +6,8 @@ FinnReader does not follow links: clicking a word there still shows its translat
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -19,11 +20,16 @@ from .document import Mark, PathLike
 # replaced, not a second one. Kept apart from the embedded vocabulary, which FinnReader rewrites.
 PAGE_KEY = "FinnReaderDictionary"
 
-MARGIN, SIZE, LEADING, INDENT = 56, 11, 16, 18
-# shortcut: the PDF base fonts only cover Latin-1 (Finnish, Swedish, German, French…); embed a
-# Unicode font when a language outside it needs a dictionary
-FONT, BOLD = "helv", "hebo"
-INK, MUTED, LINK = (0.12, 0.14, 0.16), (0.42, 0.45, 0.5), (0.0, 0.47, 0.42)
+# The dictionary is laid out as HTML by MuPDF, whose built-in Noto fonts cover every script: the
+# fonts used are embedded in the PDF, and nothing needs installing or downloading.
+MARGIN = 56
+CSS = """
+h1 { font-family: sans-serif; font-size: 20pt; margin: 0 0 12pt 0; }
+p { font-family: sans-serif; font-size: 11pt; color: #1f2328; margin: 0; }
+p.entry { margin-top: 9pt; }
+b { font-weight: bold; }
+p.refs { font-size: 10pt; color: #00786b; margin-left: 18pt; }
+"""
 
 
 def entries(marks: Mapping[str, Mark]) -> list[tuple[str, str, list[Mark]]]:
@@ -46,42 +52,6 @@ def entries(marks: Mapping[str, Mark]) -> list[tuple[str, str, list[Mark]]]:
             groups.setdefault(head, []).append(m)
     return [(head, "; ".join(dict.fromkeys(m["translation"] for m in ms if m["translation"])), ms)
             for head, ms in sorted(groups.items(), key=lambda g: g[0].casefold())]
-
-
-def _wrap(text: str, font: str, width: float) -> list[str]:
-    """Split text into lines no wider than `width` points (a single long word overflows)."""
-    lines = [""]
-    for word in text.split():
-        test = f"{lines[-1]} {word}".strip()
-        if lines[-1] and pymupdf.get_text_length(test, font, SIZE) > width:
-            lines.append(word)
-        else:
-            lines[-1] = test
-    return lines
-
-
-class _Writer:
-    """Lays out text on new pages at the end of a document, top to bottom."""
-
-    def __init__(self, doc: pymupdf.Document, size: pymupdf.Rect) -> None:
-        self.doc, self.size = doc, size
-        self.page: pymupdf.Page
-        self.y = 0.0
-        self.new_page()
-
-    def new_page(self) -> None:
-        self.page = self.doc.new_page(width=self.size.width, height=self.size.height)
-        self.y = MARGIN
-
-    def need(self, lines: int) -> None:
-        """Start a new page unless `lines` more lines fit on this one."""
-        if self.y + lines * LEADING > self.size.height - MARGIN:
-            self.new_page()
-
-    def text(self, x: float, s: str, font: str = FONT, color: Sequence[float] = INK, size: float = SIZE) -> float:
-        """Write `s` on the current line at `x`; return the x after it."""
-        self.page.insert_text((x, self.y + size), s, fontname=font, fontsize=size, color=color)
-        return x + pymupdf.get_text_length(s, font, size)
 
 
 def add_dictionary(doc: pymupdf.Document, marks: Mapping[str, Mark]) -> int:
@@ -110,39 +80,41 @@ def add_dictionary(doc: pymupdf.Document, marks: Mapping[str, Mark]) -> int:
     first = doc.page_count
     doc.xref_set_key(doc.pdf_catalog(), PAGE_KEY, str(first))
 
-    out = _Writer(doc, doc[first - 1].rect)
-    right = out.size.width - MARGIN
-    out.text(MARGIN, "Dictionary", BOLD, size=20)
-    out.y += 2 * LEADING
     found = entries(marks)
-    for head, translation, ms in found:
-        lines = _wrap(translation or "–", FONT, right - MARGIN - INDENT)
-        out.need(2 + len(lines))
-        entry_page, entry_y = out.page.number, out.y
-        x = out.text(MARGIN, head, BOLD)
-        out.text(x, "  " + lines[0])
-        for line in lines[1:]:
-            out.y += LEADING
-            out.text(MARGIN + INDENT, line)
-        out.y += LEADING
-        x = MARGIN + INDENT
-        for m in ms:  # back-references: "talossa p. 3", each a link to that place
-            label = f"{m['lookup']} p. {m['page'] + 1}"  # lookup: the word without punctuation
-            width = pymupdf.get_text_length(label, FONT, SIZE - 1)
-            if x + width > right and x > MARGIN + INDENT:
-                out.y += LEADING
-                out.need(1)
-                x = MARGIN + INDENT
-            out.text(x, label, color=LINK, size=SIZE - 1)
-            r = m["rects"][0]
-            out.page.insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(x, out.y, x + width, out.y + LEADING),
-                                  "page": m["page"], "to": pymupdf.Point(r[0], max(r[1] - 40, 0))})
-            x += width + 14
-            for rect in m["rects"]:  # the word → this entry
+    parts = ["<h1>Dictionary</h1>"]
+    for i, (head, translation, ms) in enumerate(found):
+        refs = " &nbsp; ".join(f'<span id="r{i}_{j}">{_nobreak(m["lookup"])}&nbsp;p.&nbsp;{m["page"] + 1}</span>'
+                               for j, m in enumerate(ms))
+        parts.append(f'<p class="entry" id="e{i}"><b>{escape(head)}</b> &nbsp;{escape(translation or "–")}</p>'
+                     f'<p class="refs">{refs}</p>')
+    where: dict[str, tuple[int, pymupdf.Rect]] = {}  # id -> (page in the dictionary, its box)
+
+    def position(pos: Any) -> None:  # an element is reported in pieces: join them
+        if pos.id:
+            page, rect = where.get(pos.id, (pos.page_num - 1, pymupdf.Rect(pos.rect)))
+            where[pos.id] = (page, rect | pymupdf.Rect(pos.rect))
+    size = doc[first - 1].rect
+    pages = pymupdf.Story("".join(parts), user_css=CSS).write_with_links(
+        lambda n, filled: (size, size + (MARGIN, MARGIN, -MARGIN, -MARGIN), None), position)
+    doc.insert_pdf(pages)
+
+    for i, (_, _, ms) in enumerate(found):
+        entry_page, entry = where[f"e{i}"]
+        for j, m in enumerate(ms):
+            ref_page, ref = where[f"r{i}_{j}"]
+            r = m["rects"][0]  # the entry -> this place of the word
+            doc[first + ref_page].insert_link({"kind": pymupdf.LINK_GOTO, "from": ref, "page": m["page"],
+                                               "to": pymupdf.Point(r[0], max(r[1] - 40, 0))})
+            for rect in m["rects"]:  # the word -> this entry
                 doc[m["page"]].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(rect),
-                                            "page": entry_page, "to": pymupdf.Point(MARGIN, max(entry_y - 20, 0))})
-        out.y += LEADING * 1.6
+                                            "page": first + entry_page,
+                                            "to": pymupdf.Point(MARGIN, max(entry.y0 - 20, 0))})
     return len(found)
+
+
+def _nobreak(text: str) -> str:
+    """Escape text for HTML and keep it on one line."""
+    return escape(text).replace(" ", "&nbsp;")
 
 
 def write(pdf_path: PathLike, marks: Mapping[str, Mark], out: Path, **info: Any) -> None:
