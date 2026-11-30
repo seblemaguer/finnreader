@@ -889,11 +889,10 @@ class Backend(QObject):
         if not self.path:
             return
         fmt = self.cfg["export_format"] if self.cfg["export_format"] in export.FORMATS else "org"
-        out = export.output_path(self.path, fmt)
         try:
             with DOC_LOCK:
-                text = export.render(self.path, self._marks, fmt, self.cfg["templates"].get(fmt))
-            out.write_text(text, encoding="utf-8")
+                out = export.write(self.path, self._marks, fmt, self.cfg["templates"].get(fmt),
+                                   source=self.source, target=self.target, engines=self.engines)
             self.message.emit(f"Exported to {out}")
         except Exception as e:  # noqa: BLE001
             self.message.emit(f"Export failed: {e}")

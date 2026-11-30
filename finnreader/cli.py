@@ -3,7 +3,7 @@
 Usage::
 
     finnreader import BOOK.pdf [MORE.pdf ...]   highlights of the configured colour -> marks, translated
-    finnreader export [--format F] BOOK.pdf ...  BOOK.org (or .md, …) next to each PDF
+    finnreader export [--format F] BOOK.pdf ...  BOOK.org (or .md, .shared.pdf, …) next to each PDF
     finnreader subtitles FILM.mkv [MORE.srt ...]  FILM.pdf next to each subtitle file or video
 """
 from __future__ import annotations
@@ -108,8 +108,8 @@ def export_one(pdf: Path, cfg: config.Config, fmt: str) -> str:
     # migrated v1 marks only get an in-memory highlight here: export never writes the PDF or the JSON
     doc = pymupdf.open(pdf)
     marks, _ = d.open_marks(doc, _metadata(doc, pdf), cfg["highlight_color"], cfg["highlight_opacity"])
-    out = export.output_path(pdf, fmt)
-    out.write_text(export.render(pdf, marks, fmt, cfg["templates"].get(fmt)), encoding="utf-8")
+    doc.close()
+    out = export.write(pdf, marks, fmt, cfg["templates"].get(fmt), source=cfg["source"], target=cfg["target"])
     return f"-> {out} ({len(marks)} translated word(s))"
 
 

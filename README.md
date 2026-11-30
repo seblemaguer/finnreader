@@ -62,6 +62,11 @@ vocabulary and translates them.
 sentence per line, and your words appear as `talo[house]`. Choose the format and edit its template in
 **Settings → Export**.
 
+To share a book with a reader who uses any PDF app, choose **pdf-dictionary**: it writes `book.shared.pdf`, a copy
+with your highlights and a dictionary at the end (each word's dictionary form and translation). Clicking a
+highlighted word jumps to its entry, and each entry links back to every place the word appears. FinnReader
+opens the copy like any book, with its vocabulary, and still shows translations when you click.
+
 ## Films
 
 Open a subtitle file (`.srt`, `.vtt`, `.ass`) or a video in FinnReader: it makes a PDF of the dialogue, one line

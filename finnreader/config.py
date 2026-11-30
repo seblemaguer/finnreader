@@ -56,7 +56,7 @@ DEFAULTS: Config = {
     },
     "last_file": "",
     "export_format": "org",              # a name in export.FORMATS
-    "templates": {name: f.template for name, f in FORMATS.items()},  # {ID} {TITLE} {DATE} {CONTENT}
+    "templates": {name: f.template for name, f in FORMATS.items() if f.template},  # {ID} {TITLE} {DATE} {CONTENT}
 }
 
 

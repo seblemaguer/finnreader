@@ -231,6 +231,31 @@ def test_undo_redo():
     assert not b.canRedo and b.marks == []
 
 
+def test_export_pdf_with_dictionary():
+    pdf = sample()
+    b = backend(pdf)
+    b.toggleMark([w for w in b.pageWords(0) if w["text"] == "Talo"][0])
+    wait(lambda: b.marks and b.marks[0]["translation"] and b.marks[0].get("lemma"))
+    b.saveConfig({"export_format": "pdf-dictionary"})
+    b.exportDocument()
+    out = pdf.with_suffix(".shared.pdf")
+    doc = pymupdf.open(out)
+    first = doc.page_count - 1                                         # the sample fits one dictionary page
+    word, = doc[0].get_links()
+    assert word["page"] == first and max(abs(a - c) for a, c in zip(word["from"], b.marks[0]["rects"][0])) < 0.01
+    back, = doc[first].get_links()
+    assert back["page"] == 0                                           # entry -> the word
+    text = doc[first].get_text()
+    assert "Dictionary" in text and b.marks[0]["lemma"] in text and "TALO" in text
+    assert len(d.load_embedded(doc)["marks"]) == 1                     # FinnReader reads the copy too
+    doc.close()
+    assert highlights(pdf) == [(0, b.marks[0]["xref"])] and len(pymupdf.open(pdf)) == first  # original untouched
+    b.open(str(out))                                                   # export the shared copy again
+    b.exportDocument()
+    again = pymupdf.open(out.with_suffix(".shared.pdf"))
+    assert again.page_count == first + 1 and len(again[0].get_links()) == 1   # dictionary replaced, not added
+
+
 def test_migrate_v1():
     pdf = sample()
     w = [w for w in d.page_words(pymupdf.open(pdf)[0]) if w["text"] == "Talo"][0]

@@ -201,6 +201,13 @@ def finish():
     dlg.accept(); app.processEvents()
     check((b.cfg["source"], b.cfg["target"]) == ("fi", "en") and b.cfg["translators"] == ["fake"],
           "back to Finnish: the earlier choice comes back")
+    dlg.open(); app.processEvents()
+    fmt, edit = root.findChild(QObject, "formatCombo"), root.findChild(QObject, "editTemplate")
+    fmt.setProperty("currentIndex", b.exportFormats.index("pdf-dictionary")); app.processEvents()
+    check(not edit.property("visible"), "the PDF with a dictionary has no template to edit")
+    fmt.setProperty("currentIndex", b.exportFormats.index("org")); app.processEvents()
+    check(edit.property("visible"), "org has one")
+    dlg.reject(); app.processEvents()
     tdlg = root.findChild(QObject, "templateDialog"); tdlg.open(); app.processEvents()
     area = root.findChild(QObject, "templateArea")
     check(area.property("text") == saved["templates"]["org"], "template dialog shows the saved template")

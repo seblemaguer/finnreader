@@ -1,7 +1,8 @@
 """Export a PDF with its translated words to a text format: org-mode, Markdown and others.
 
-Each format is a :class:`Format` in :data:`FORMATS`. Adding one is adding an entry: how to write
-a heading, how to attach a translation to a word, a default template and a file suffix.
+Each format is a :class:`Format` in :data:`FORMATS`. Adding a text format is adding an entry: how
+to write a heading, how to attach a translation to a word, a default template and a file suffix.
+A format that is not text (the PDF with a dictionary) gives a ``write`` function instead.
 
 Templates are plain text where ``{ID}`` (a new UUID), ``{TITLE}``, ``{DATE}`` (e.g.
 "14 November 2026") and ``{CONTENT}`` are replaced.
@@ -13,7 +14,9 @@ import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
+from . import dictionary
 from .document import Mark, PathLike, annotate, blocks, split_sentences
 
 
@@ -25,18 +28,21 @@ class Format:
     ----------
     suffix : str
         File suffix of the export, e.g. ``".org"``.
-    heading : callable
-        ``heading(level, title) -> str``, level 1 being the top.
+    heading : callable, optional
+        ``heading(level, title) -> str``, level 1 being the top; text formats only.
     template : str
-        Default template.
+        Default template; empty for a format that has none.
     annotate : callable
         ``annotate(word, translation) -> str``; the translation is never empty.
+    write : callable, optional
+        ``write(pdf_path, marks, out, **info)`` writes the export itself, for formats that are not text.
     """
 
     suffix: str
-    heading: Callable[[int, str], str]
-    template: str
+    heading: Callable[[int, str], str] | None = None
+    template: str = ""
     annotate: Callable[[str, str], str] = annotate
+    write: Callable[..., None] | None = None
 
 
 ORG_TEMPLATE = """:PROPERTIES:
@@ -62,6 +68,7 @@ date: {DATE}
 FORMATS: dict[str, Format] = {
     "org": Format(".org", lambda level, title: "*" * level + " " + title, ORG_TEMPLATE),
     "markdown": Format(".md", lambda level, title: "#" * level + " " + title, MARKDOWN_TEMPLATE),
+    "pdf-dictionary": Format(".shared.pdf", write=dictionary.write),
 }
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -134,6 +141,7 @@ def render(pdf_path: PathLike, marks: Mapping[str, Mark], fmt: str = "org", temp
         If `fmt` is not a known format.
     """
     f = FORMATS[fmt]
+    assert f.heading, f"{fmt} is not a text format"
     pdf_title, content = blocks(pdf_path, marks)
     chunks = [f.heading(*value) if kind == "head" else
               "\n".join(split_sentences(" ".join(f.annotate(w, tr) if tr else w for w, tr in value)))
@@ -141,3 +149,33 @@ def render(pdf_path: PathLike, marks: Mapping[str, Mark], fmt: str = "org", temp
     return ((template or f.template).replace("{ID}", str(uuid.uuid4()).upper())
             .replace("{TITLE}", title or pdf_title).replace("{DATE}", long_date())
             .replace("{CONTENT}", "\n\n".join(chunks)))
+
+
+def write(pdf_path: PathLike, marks: Mapping[str, Mark], fmt: str = "org", template: str | None = None,
+          **info: Any) -> Path:
+    """Write the export of a PDF next to it.
+
+    Parameters
+    ----------
+    pdf_path : str or os.PathLike
+        The PDF.
+    marks : mapping of str to Mark
+        Its marks.
+    fmt : str
+        A name in :data:`FORMATS`.
+    template : str, optional
+        For text formats; defaults to the format's template.
+    **info
+        Metadata stored in a PDF export, e.g. ``source`` and ``target``.
+
+    Returns
+    -------
+    Path
+        The file written.
+    """
+    out = output_path(pdf_path, fmt)
+    if (f := FORMATS[fmt]).write:
+        f.write(pdf_path, marks, out, **info)
+    else:
+        out.write_text(render(pdf_path, marks, fmt, template), encoding="utf-8")
+    return out

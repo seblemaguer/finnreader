@@ -292,8 +292,10 @@ Dialog {
                 implicitHeight: 40; topInset: 0; bottomInset: 0
                 model: backend.exportFormats
             }
-            Label { text: "Template" }
+            Label { text: "Template"; visible: templateRow.visible }
             RowLayout {
+                id: templateRow
+                visible: !!backend.defaultTemplates[formatCombo.currentText]   // the PDF has none
                 Layout.fillWidth: true
                 Label {
                     text: (dialog.cfg.templates[formatCombo.currentText] || "").split("\n").length + " lines"
