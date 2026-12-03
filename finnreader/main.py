@@ -483,17 +483,19 @@ class Backend(QObject):
         if self.doc and self._save_all():
             self.message.emit(f"Saved {self.path}")
 
-    def _save_all(self) -> bool:
+    def _save_all(self, add_dictionary: bool = False) -> bool:
         """Save the highlights, the vocabulary and the dictionary; tell whether all of it worked."""
         assert self.doc
         with DOC_LOCK:
             highlights = not self.doc.is_dirty or self._save_pdf()
         vocabulary = self._save_metadata()
-        return self.updateDictionary() and highlights and vocabulary
+        return self.updateDictionary(add_dictionary) and highlights and vocabulary
 
     @Slot(QUrl)
     def saveAs(self, url: QUrl) -> None:
         """Save the book under another name and continue in that copy; the original keeps its last save.
+
+        With sharing on, the copy gets a dictionary for other PDF viewers, kept up to date from then on.
 
         Parameters
         ----------
@@ -509,7 +511,7 @@ class Backend(QObject):
                 self.message.emit(f"{out} already exists: choose another name")
                 return
         if out.exists() and out.samefile(self.path):
-            self.save()
+            self._saved_as()
             return
         if d.metadata_path(out).exists() and not out.exists():  # the vocabulary would overwrite it
             self.message.emit(f"{d.metadata_path(out)} already exists: choose another name")
@@ -532,7 +534,12 @@ class Backend(QObject):
             return
         self.saveConfig({"last_file": self.path})
         self.pathChanged.emit()
-        self.save()
+        self._saved_as()
+
+    def _saved_as(self) -> None:
+        """Finish :meth:`saveAs`: save everything, with a dictionary if sharing is on."""
+        if self._save_all(add_dictionary=self.cfg["save_mode"] == "embedded"):
+            self.message.emit(f"Saved {self.path}")
 
     # ---- translation ----------------------------------------------------
     def _key(self, word: str) -> CacheKey:
@@ -875,14 +882,14 @@ class Backend(QObject):
             self.updateDictionary()
 
     @Slot()
-    def updateDictionary(self) -> bool:
-        """Rewrite the dictionary at the end of the PDF, if it has one, with the current marks; False on failure."""
+    def updateDictionary(self, create: bool = False) -> bool:
+        """Rewrite the dictionary at the end of the PDF, if it has one or `create`; False on failure."""
         self._dictionary_timer.stop()
         if not self.doc or not self.path:
             return True
         try:
             with DOC_LOCK:
-                self.doc = dictionary.refresh(self.doc, self.path, self._marks)
+                self.doc = dictionary.refresh(self.doc, self.path, self._marks, create)
         except Exception as e:  # noqa: BLE001 - disk full, read-only file, …
             if self.doc.is_closed:
                 self.doc = pymupdf.open(self.path)

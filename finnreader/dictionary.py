@@ -226,8 +226,9 @@ def write(pdf_path: PathLike, marks: Mapping[str, Mark], out: Path, **info: Any)
     os.replace(tmp, out)
 
 
-def refresh(doc: pymupdf.Document, path: PathLike, marks: Mapping[str, Mark]) -> pymupdf.Document:
-    """Bring the dictionary of a PDF up to date; nothing happens if it has none, or an up-to-date one.
+def refresh(doc: pymupdf.Document, path: PathLike, marks: Mapping[str, Mark],
+            create: bool = False) -> pymupdf.Document:
+    """Bring the dictionary of a PDF up to date; nothing happens if it has none (unless `create`), or an up-to-date one.
 
     Parameters
     ----------
@@ -237,13 +238,15 @@ def refresh(doc: pymupdf.Document, path: PathLike, marks: Mapping[str, Mark]) ->
         Its path.
     marks : mapping of str to Mark
         Its marks, by id.
+    create : bool
+        Add a dictionary if the PDF has none.
 
     Returns
     -------
     pymupdf.Document
         The document to use from now on: it is reopened when the PDF is written.
     """
-    if d.book_pages(doc) == len(doc):
+    if d.book_pages(doc) == len(doc) and not create:
         return doc
     if doc.xref_get_key(doc.page_xref(len(doc) - 1), d.DICTIONARY_KEY)[1] == _digest(entries(marks)):
         return doc

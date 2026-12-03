@@ -133,6 +133,20 @@ def test_save_and_save_as():
     d.save_pdf = real
     b.save()
     assert len(highlights(rescued)) == 2 and said[-1] == f"Saved {rescued}"
+    # sharing: the copy gets a dictionary, even before the first mark, and only one; the original none
+    plain = backend(sample())
+    original = plain.path
+    pages_ = plain.pageCount
+    plain.saveConfig({"save_mode": "embedded"})
+    plain.saveAs(m.QUrl.fromLocalFile(str(pdf.with_name("jaettu.pdf"))))
+    assert len(pymupdf.open(original)) == pages_ == plain.pageCount and len(plain.doc) == pages_ + 1
+    plain.toggleMark([w for w in plain.pageWords(0) if w["text"] == "Talo"][0])
+    plain.save()
+    for name in ("jaettu.pdf", "jaettu2.pdf"):                             # the same file, then another
+        plain.saveAs(m.QUrl.fromLocalFile(str(pdf.with_name(name))))
+        doc = pymupdf.open(pdf.with_name(name))
+        assert len(doc) == pages_ + 1 and "talo" in doc[-1].get_text() and doc[0].get_links()
+        assert len(d.load_embedded(doc)["marks"]) == 1 and plain.pageCount == pages_
     # a dictionary follows, and Save does not wait for the timer
     shared = export.write(rescued, b._marks, "pdf-dictionary")
     s = backend(shared)
