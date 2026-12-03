@@ -46,6 +46,26 @@ Item {
                     : ""
         }
 
+        // the search hits; the one being shown has a border
+        Repeater {
+            model: page.reader.searchHits.filter(h => h.page === page.index)
+            Item {
+                id: found
+                required property var modelData
+                readonly property bool shown: page.reader.searchHit !== null && modelData.n === page.reader.searchHit.n
+                Repeater {
+                    model: found.modelData.rects
+                    Rectangle {
+                        required property var modelData
+                        x: modelData[0] * page.zoom - 1; y: modelData[1] * page.zoom - 1
+                        width: (modelData[2] - modelData[0]) * page.zoom + 2; height: (modelData[3] - modelData[1]) * page.zoom + 2
+                        radius: 3; color: Theme.hit
+                        border.color: Theme.hitLine; border.width: found.shown ? 2 : 0
+                    }
+                }
+            }
+        }
+
         // the word (or area) being translated
         Rectangle {
             id: wordBox

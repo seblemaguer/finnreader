@@ -6,7 +6,9 @@ Running ``finnreader`` with ``import``, ``export`` or ``subtitles`` runs the bat
 from __future__ import annotations
 
 import copy
+import itertools
 import os
+import re
 import shutil
 import sys
 import threading
@@ -127,6 +129,8 @@ class Backend(QObject):
     pageModified = Signal(int)     # highlights of that page changed: re-render it
     busyChanged = Signal()
     configChanged = Signal()
+    searchChanged = Signal()
+    _searched = Signal(int, object, str)  # search number, hits, error
     _imported = Signal()
     _converted = Signal(str, str)  # pdf path, error
     _lemmaFound = Signal(int, str, str)  # book, mark id, dictionary form (from the lemmas helper)
@@ -150,6 +154,11 @@ class Backend(QObject):
         self.pool = ThreadPoolExecutor(4)
         self._busy = ""
         self._import_result: list[Mark] = []
+        self._search = 0  # number of the latest search: the answers to earlier ones are dropped
+        self._hits: list[dict[str, object]] = []
+        self._search_error = ""
+        self._searched.connect(self._set_hits)
+        self.docChanged.connect(lambda: self.search("", False))
         self.docChanged.connect(self.pathChanged)
         self.translated.connect(self._fill_marks)
         self._imported.connect(self._add_imported)
@@ -465,6 +474,86 @@ class Backend(QObject):
         return dict(key=f"area:{page}:{inside[0]['key']}:{inside[-1]['key']}", lookup=text, text=text, page=page,
                     x0=min(w["x0"] for w in inside), y0=min(w["y0"] for w in inside),
                     x1=max(w["x1"] for w in inside), y1=max(w["y1"] for w in inside))
+
+    # ---- search ---------------------------------------------------------
+    SEARCH_LIMIT = 1000  # hits kept: a pattern like "." matches everything
+
+    @Slot(str, bool)
+    def search(self, text: str, regex: bool) -> None:
+        """Search the book in the background; the result is in :attr:`searchHits` and :attr:`searchError`.
+
+        Parameters
+        ----------
+        text : str
+            What to look for; empty to clear the search.
+        regex : bool
+            Whether it is a regular expression.
+        """
+        self._search += 1
+        hits: list[dict[str, object]] = []
+        try:
+            pattern = d.search_pattern(text, regex)
+        except re.error as e:
+            self._set_hits(self._search, hits, f"Not a valid expression: {e}")
+            return
+        if not text.strip() or not self.doc:
+            self._set_hits(self._search, hits, "")
+            return
+        self.pool.submit(self._search_worker, self._search, self.book, pattern, self._words)
+
+    def _search_worker(self, number: int, book: int, pattern: re.Pattern[str], cache: dict[int, list[Word]]) -> None:
+        """Search all pages, in a worker thread; stops when another search or book replaces this one.
+
+        Parameters
+        ----------
+        number, book : int
+            :attr:`_search` and :attr:`book` when it was asked.
+        pattern : re.Pattern
+            What to look for.
+        cache : dict
+            The book's words, by page.
+        """
+        # shortcut: Python cannot interrupt a regular expression that explodes, e.g. (a+)+$, and the window waits
+        # for it; search in a helper process if that ever happens
+        hits: list[dict[str, object]] = []
+        page, error = 0, ""
+        try:
+            while len(hits) < self.SEARCH_LIMIT:
+                with DOC_LOCK:
+                    if number != self._search or book != self.book:
+                        return
+                    if page >= self.pageCount:
+                        break
+                    if page not in cache:
+                        cache[page] = d.page_words(self.doc[page])
+                hits += [{"n": n, "page": page, "rects": rects} for n, rects in enumerate(
+                         itertools.islice(d.find_text(cache[page], pattern), self.SEARCH_LIMIT - len(hits)), len(hits))]
+                page += 1
+        except Exception as e:  # noqa: BLE001
+            error = f"Search failed: {e}"
+        self._searched.emit(number, hits, error)
+
+    @Slot(int, object, str)
+    def _set_hits(self, number: int, hits: list[dict[str, object]], error: str) -> None:
+        """Publish the result of a search, unless a later one was started."""
+        if number == self._search:
+            self._hits, self._search_error = hits, error
+            self.searchChanged.emit()
+
+    @Property(list, notify=searchChanged)
+    def searchHits(self) -> list[dict[str, object]]:
+        """Where the search text is, in reading order: ``n``, ``page`` and ``rects``; at most :attr:`SEARCH_LIMIT`."""
+        return self._hits
+
+    @Property(int, constant=True)
+    def searchLimit(self) -> int:
+        """How many hits a search stops at."""
+        return self.SEARCH_LIMIT
+
+    @Property(str, notify=searchChanged)
+    def searchError(self) -> str:
+        """Why the search could not be done; empty when it was."""
+        return self._search_error
 
     def _save_pdf(self) -> bool:
         """Save the highlights into the PDF; the caller holds :data:`DOC_LOCK`. A failure is a message and False."""

@@ -74,6 +74,16 @@ ApplicationWindow {
 
     // ---- actions
     function openFile() { openDialog.open() }
+    readonly property var searchHits: searchBar.hits
+    readonly property var searchHit: searchBar.hit
+    function openSearch() { if (backend.pageCount) searchBar.start() }
+    function focusPages() { pages.forceActiveFocus() }
+    function showHit(hit) {   // bring a search hit into view, a third down the window
+        goToPage(hit.page)
+        if (!continuous) return
+        const y = pages.contentY + hit.rects[0][1] * zoom - pages.height / 3
+        pages.contentY = Math.max(pages.originY, Math.min(y, pages.originY + pages.contentHeight - pages.height))
+    }
     function commitEdit() { pages.forceActiveFocus() }   // a text field saves what was typed when it loses the focus
     function save() { commitEdit(); backend.save() }
     function saveAs() {
@@ -149,7 +159,8 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+E"; onActivated: backend.exportDocument() }
     Shortcut { sequences: [StandardKey.Undo]; onActivated: backend.undo() }  // a text field being edited keeps its own
     Shortcut { sequences: [StandardKey.Redo]; onActivated: backend.redo() }
-    Shortcut { sequence: "Escape"; onActivated: root.selectedId = "" }
+    Shortcut { sequence: "Escape"; onActivated: if (searchBar.visible) searchBar.stop(); else root.selectedId = "" }
+    Shortcut { sequences: [StandardKey.Find]; onActivated: root.openSearch() }
 
     // ---- layout
     header: Toolbar { reader: root }
@@ -165,6 +176,14 @@ ApplicationWindow {
             SplitView.preferredWidth: 340
             SplitView.minimumWidth: 240
         }
+    }
+
+    SearchBar {
+        id: searchBar
+        reader: root
+        anchors { top: parent.top; right: parent.right; topMargin: 10; rightMargin: 18 }
+        width: Math.min(implicitWidth, parent.width - 36)
+        z: 50
     }
 
     Toast {

@@ -65,6 +65,21 @@ def test_export(tmp_path=Path(__import__("tempfile").mkdtemp())):
     assert export.output_path(pdf, "markdown") == tmp_path / "kirja.md"
 
 
+def test_find_text():
+    def w(text, block, line, i):
+        return dict(text=text, block=block, line=line, x0=i * 10, x1=i * 10 + 8, y0=line * 10, y1=line * 10 + 8)
+    words = [w("Talo", 0, 0, 0), w("on", 0, 0, 1), w("hil-", 0, 0, 2), w("jainen.", 0, 1, 0), w("Talossa", 1, 2, 0)]
+    def find(text, regex=False):
+        return list(d.find_text(words, d.search_pattern(text, regex)))
+    assert find("talo") == [[[0, 0, 8, 8]], [[0, 20, 8, 28]]]                   # any case, any part of a word
+    assert find("on  hiljainen") == [[[10, 0, 28, 8], [0, 10, 8, 18]]]          # across lines, hyphen joined
+    assert find("hiljainen. talossa")[0][-1] == [0, 20, 8, 28]                  # across paragraphs
+    assert find("jainen") == [[[0, 10, 8, 18]]] and find("n.*") == []           # plain text: no special characters
+    assert find(r"^talo\w+$", True) == [[[0, 20, 8, 28]]] and len(find(r"\bo", True)) == 1
+    assert find(r"x*", True) == [] and find(r"\s", True) == []                  # nothing visible to show
+    assert find(r"\son ", True) == [[[10, 0, 18, 8]]]
+
+
 def test_area_text(tmp_path=Path(__import__("tempfile").mkdtemp())):
     import pymupdf
     pdf = tmp_path / "kirja.pdf"

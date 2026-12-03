@@ -20,6 +20,8 @@ QtObject {
     readonly property color bubble: dark ? "#eceff1" : "#263238"       // translation bubble over the page
     readonly property color bubbleText: dark ? "#1f2328" : "#ffffff"
     readonly property color bubbleLemma: dark ? "#546e7a" : "#b0bec5"  // dictionary form in the bubble
+    readonly property color hit: "#50ff7043"                          // search hits, over the (always white) page
+    readonly property color hitLine: "#d84315"                         // the hit being shown
     readonly property color toast: dark ? "#e4e6e8" : "#323232"
     readonly property color toastText: dark ? "#1f2328" : "#ffffff"
     readonly property color shadow: dark ? "#40000000" : "#14000000"

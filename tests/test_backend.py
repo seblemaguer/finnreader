@@ -157,6 +157,30 @@ def test_save_and_save_as():
     assert "matti" in doc[-1].get_text().lower() and not s._dictionary_timer.isActive()
 
 
+def test_search():
+    b = backend(sample())
+    def find(text, regex=False):
+        done = []
+        b.searchChanged.connect(lambda: done.append(1))
+        b.search(text, regex)
+        wait(lambda: done)
+        return b.searchHits
+    assert [h["page"] for h in find("matti")] == sorted(h["page"] for h in find("matti")) and find("MATTI")
+    assert len(find(r"\bmat+i\b", True)) == len(find("matti")) and find("mat+i") == []
+    assert find("(", True) == [] and "Not a valid" in b.searchError
+    b.SEARCH_LIMIT = 5
+    assert len(find(".", True)) == 5 and not b.searchError
+    done = []
+    b.searchChanged.connect(lambda: done.append(b.searchHits))
+    b.search("talo", False); b.search("eivarmastiole", False)                # only the last one answers
+    wait(lambda: done)
+    b.pool.submit(lambda: None).result(); app.processEvents()
+    assert done == [[]]
+    find("matti")
+    b.open(str(sample()))
+    assert b.searchHits == []
+
+
 def test_lost_highlight_is_restored():
     pdf = sample()
     b = backend(pdf)

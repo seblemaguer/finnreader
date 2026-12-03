@@ -3,6 +3,7 @@ Run: QT_QPA_PLATFORM=offscreen uv run python tests/ui_check.py /tmp/shot.png"""
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPointF, Qt, QTimer
@@ -175,6 +176,30 @@ def finish():
     field.setProperty("text", "typed"); said = []; b.message.connect(said.append)
     root.findChild(QObject, "saveButton").clicked.emit(); app.processEvents()
     check(b._marks[mid]["lemma"] == "typed" and said[-1] == f"Saved {PDF}", "Save keeps what is being typed")
+    root.openSearch(); app.processEvents()
+    sbar, sfield = root.findChild(QObject, "searchBar"), root.findChild(QObject, "searchField")
+    check(sbar.property("visible") and sfield.property("activeFocus"), "search opens, ready to type")
+    for c in "MATTI":
+        QTest.keyClick(root, getattr(Qt, "Key_" + c))
+    end = time.monotonic() + 5
+    while not b.searchHits and time.monotonic() < end:                    # not qWait: it blocks the worker threads
+        app.processEvents(); time.sleep(0.01)
+    n = len(b.searchHits); first = sbar.property("index")
+    check(n > 1 and var(root.property("searchHit"))["page"] >= 0, f"typing finds the hits ({n})")
+    root.grabWindow().save(sys.argv[1] + ".search.png")
+    QTest.keyClick(root, Qt.Key_Return); app.processEvents()
+    check(sbar.property("index") == (first + 1) % n, "Enter: next hit")
+    QTest.keyClick(root, Qt.Key_Return, Qt.ShiftModifier); app.processEvents()
+    check(sbar.property("index") == first, "Shift+Enter: previous hit")
+    QTest.keyClick(root, Qt.Key_Escape); app.processEvents()
+    check(not sbar.property("visible") and b.searchHits == [], "Esc closes the search")
+    tb = root.findChild(QObject, "toolbarScroll")
+    wide = root.property("width")
+    check(tb.property("contentWidth") <= tb.property("width"), "wide window: the toolbar fits")
+    root.setProperty("width", 600); QTest.qWait(300)
+    check(tb.property("contentWidth") > tb.property("width"), "narrow window: the toolbar scrolls")
+    root.grabWindow().save(sys.argv[1] + ".narrow.png")
+    root.setProperty("width", wide); QTest.qWait(500)
     theme = root.findChild(QObject, "themeToggle")
     dark_before = theme.property("text") == "Light theme"
     theme.clicked.emit(); app.processEvents()

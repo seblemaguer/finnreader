@@ -36,6 +36,11 @@ All of these can be changed in **Settings → Interactions**. The toolbar switch
 continuous scrolling, and opens the vocabulary panel. For reading at night, the moon button switches to a dark look (the sun
 switches back); **Settings → Appearance** can also follow the system.
 
+**Search** (Ctrl+F) finds text in the whole book, ignoring case: Enter goes to the next hit, Shift+Enter to the previous one,
+Esc closes it. The `.*` button searches for a
+[regular expression](https://docs.python.org/3/library/re.html#regular-expression-syntax), e.g. `\btalo\w*` for every
+word starting with *talo*; `(?-i:Matti)` respects case.
+
 Your translation of a word also shows wherever that word appears in the same book.
 
 Marked the wrong word, or changed a translation by mistake? **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z, or the

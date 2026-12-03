@@ -16,7 +16,8 @@ import itertools
 import json
 import os
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from bisect import bisect_right
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -638,6 +639,66 @@ def area_text(words: Sequence[Word], x0: float, y0: float, x1: float, y1: float)
         else:
             tokens.append(w["text"])
     return " ".join(tokens), inside
+
+
+def search_pattern(text: str, regex: bool) -> re.Pattern[str]:
+    """Compile what the reader typed in the search field.
+
+    Parameters
+    ----------
+    text : str
+        Plain text (a space also matches a line or paragraph break), or a regular expression.
+    regex : bool
+        Whether it is a regular expression.
+
+    Returns
+    -------
+    re.Pattern
+        Case-insensitive; ``^`` and ``$`` match at paragraph ends.
+
+    Raises
+    ------
+    re.error
+        If it is not a valid regular expression.
+    """
+    return re.compile(text if regex else r"\s+".join(map(re.escape, text.split())), re.IGNORECASE | re.MULTILINE)
+
+
+def find_text(words: Sequence[Word], pattern: re.Pattern[str]) -> Iterator[list[list[float]]]:
+    """Find a pattern in the text of a page.
+
+    The text is the words joined by spaces, with a line break between paragraphs; a word hyphenated
+    across lines is whole.
+
+    Parameters
+    ----------
+    words : sequence of Word
+        The words of the page, from :func:`page_words`.
+    pattern : re.Pattern
+        See :func:`search_pattern`.
+
+    Yields
+    ------
+    list of list of float
+        For each match, the ``[x0, y0, x1, y1]`` boxes around its words, one per line.
+    """
+    text, starts = "", []  # starts: where each word begins in the text
+    for i, w in enumerate(words):
+        if i and _hyphen_join(words[i - 1], w):
+            text = text[:-1]
+        elif i:
+            text += " " if words[i - 1]["block"] == w["block"] else "\n"
+        starts.append(len(text))
+        text += w["text"]
+    for match in pattern.finditer(text):
+        if not match.group().strip():
+            continue
+        # leave out the spaces around the words matched
+        first = match.start() + len(match.group()) - len(match.group().lstrip())
+        last = match.start() + len(match.group().rstrip()) - 1
+        hit = words[bisect_right(starts, first) - 1:bisect_right(starts, last)]
+        yield [[min(w["x0"] for w in ws), min(w["y0"] for w in ws), max(w["x1"] for w in ws), max(w["y1"] for w in ws)]
+               for _, g in itertools.groupby(hit, key=lambda w: (w["block"], w["line"])) for ws in [list(g)]]
 
 
 def _hyphen_join(a: Word, b: Word) -> bool:
