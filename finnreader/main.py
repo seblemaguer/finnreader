@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import os
+import shutil
 import sys
 import threading
 from collections import OrderedDict
@@ -119,6 +120,7 @@ class Backend(QObject):
     """
 
     docChanged = Signal()
+    pathChanged = Signal()         # also after "save as": same document, another file
     marksChanged = Signal()
     translated = Signal(str, str)  # word, translation
     message = Signal(str)
@@ -148,6 +150,7 @@ class Backend(QObject):
         self.pool = ThreadPoolExecutor(4)
         self._busy = ""
         self._import_result: list[Mark] = []
+        self.docChanged.connect(self.pathChanged)
         self.translated.connect(self._fill_marks)
         self._imported.connect(self._add_imported)
         self._converted.connect(self._open_converted)
@@ -409,7 +412,12 @@ class Backend(QObject):
         """Width and height of each page, in PDF points."""
         return [[p.rect.width, p.rect.height] for p in self.doc.pages(0, self.pageCount)] if self.doc else []
 
-    @Property(str, notify=docChanged)
+    @Property(QUrl, notify=pathChanged)
+    def fileUrl(self) -> QUrl:
+        """The PDF's location; empty without a document."""
+        return QUrl.fromLocalFile(self.path) if self.path else QUrl()
+
+    @Property(str, notify=pathChanged)
     def title(self) -> str:
         """The PDF's title metadata, else its file name; empty without a document."""
         return (self.doc.metadata.get("title") or Path(self.path).stem) if self.doc and self.path else ""
@@ -458,13 +466,73 @@ class Backend(QObject):
                     x0=min(w["x0"] for w in inside), y0=min(w["y0"] for w in inside),
                     x1=max(w["x1"] for w in inside), y1=max(w["y1"] for w in inside))
 
-    def _save_pdf(self) -> None:
-        """Save the highlights into the PDF; the caller holds :data:`DOC_LOCK`."""
+    def _save_pdf(self) -> bool:
+        """Save the highlights into the PDF; the caller holds :data:`DOC_LOCK`. A failure is a message and False."""
         assert self.doc and self.path
         try:
             self.doc = d.save_pdf(self.doc, self.path)
         except Exception as e:  # noqa: BLE001
             self.message.emit(f"Could not save highlights into the PDF: {e}")
+            return False
+        return True
+
+    # ---- save / save as -------------------------------------------------
+    @Slot()
+    def save(self) -> None:
+        """Save everything now. Changes are saved as they are made: this retries what failed, and reassures."""
+        if self.doc and self._save_all():
+            self.message.emit(f"Saved {self.path}")
+
+    def _save_all(self) -> bool:
+        """Save the highlights, the vocabulary and the dictionary; tell whether all of it worked."""
+        assert self.doc
+        with DOC_LOCK:
+            highlights = not self.doc.is_dirty or self._save_pdf()
+        vocabulary = self._save_metadata()
+        return self.updateDictionary() and highlights and vocabulary
+
+    @Slot(QUrl)
+    def saveAs(self, url: QUrl) -> None:
+        """Save the book under another name and continue in that copy; the original keeps its last save.
+
+        Parameters
+        ----------
+        url : QUrl
+            The PDF to write; the file dialog has asked before replacing one.
+        """
+        out = Path(url.toLocalFile())
+        if not self.doc or not self.path or not out.name:
+            return
+        if out.suffix.lower() != ".pdf":
+            out = out.with_name(out.name + ".pdf")
+            if out.exists():  # not the name the dialog asked about
+                self.message.emit(f"{out} already exists: choose another name")
+                return
+        if out.exists() and out.samefile(self.path):
+            self.save()
+            return
+        if d.metadata_path(out).exists() and not out.exists():  # the vocabulary would overwrite it
+            self.message.emit(f"{d.metadata_path(out)} already exists: choose another name")
+            return
+        self.flushDictionary()
+        tmp = out.with_name(out.name + ".tmp")
+        try:
+            with DOC_LOCK:
+                if self.doc.is_dirty:  # the original could not be saved, e.g. it is read-only
+                    self.doc.save(tmp, encryption=pymupdf.PDF_ENCRYPT_KEEP)  # garbage=0: the marks' ids stay right
+                else:
+                    shutil.copyfile(self.path, tmp)
+                os.replace(tmp, out)
+                doc = pymupdf.open(out)
+                self.doc.close()
+                self.doc, self.path = doc, str(out)
+        except Exception as e:  # noqa: BLE001 - disk full, no permission, …
+            tmp.unlink(missing_ok=True)
+            self.message.emit(f"Could not save as {out}: {e}")
+            return
+        self.saveConfig({"last_file": self.path})
+        self.pathChanged.emit()
+        self.save()
 
     # ---- translation ----------------------------------------------------
     def _key(self, word: str) -> CacheKey:
@@ -782,21 +850,24 @@ class Backend(QObject):
             self.pageModified.emit(page)
         self._changed()
 
-    def _save_metadata(self) -> None:
-        """Save the metadata as the save mode says; a failure is reported as a message.
+    def _save_metadata(self) -> bool:
+        """Save the metadata as the save mode says; a failure is reported as a message, and False.
 
         ``save_mode: embedded`` (sharing) saves it inside the PDF, ``adjacent`` (default) next to it;
         an existing copy in the other place is kept up to date.
         """
         assert self.doc and self.path
+        saved = True
         try:
             with DOC_LOCK:
                 self.doc = d.write_metadata(self.doc, self.path, self._marks, self.cfg["save_mode"] == "embedded",
                                             source=self.source, target=self.target, engines=self.engines)
         except Exception as e:  # noqa: BLE001 - disk full, read-only file, …
             self.message.emit(f"Could not save the vocabulary: {e}")
+            saved = False
         if self.pageCount < len(self.doc):
             self._dictionary_timer.start()
+        return saved
 
     def flushDictionary(self) -> None:
         """Rewrite the dictionary now if that is due: the book is being closed."""
@@ -804,11 +875,11 @@ class Backend(QObject):
             self.updateDictionary()
 
     @Slot()
-    def updateDictionary(self) -> None:
-        """Rewrite the dictionary at the end of the PDF, if it has one, with the current marks."""
+    def updateDictionary(self) -> bool:
+        """Rewrite the dictionary at the end of the PDF, if it has one, with the current marks; False on failure."""
         self._dictionary_timer.stop()
         if not self.doc or not self.path:
-            return
+            return True
         try:
             with DOC_LOCK:
                 self.doc = dictionary.refresh(self.doc, self.path, self._marks)
@@ -816,6 +887,8 @@ class Backend(QObject):
             if self.doc.is_closed:
                 self.doc = pymupdf.open(self.path)
             self.message.emit(f"Could not update the dictionary: {e}")
+            return False
+        return True
 
     def _changed(self) -> None:
         """Save the metadata and tell QML that the marks changed."""

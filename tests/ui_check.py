@@ -168,6 +168,13 @@ def finish():
     check(b.cfg["save_mode"] == "embedded", "the toolbar switch turns sharing on")
     share.toggle(); share.toggled.emit(); app.processEvents()
     check(b.cfg["save_mode"] == "adjacent", "and off again")
+    if not root.property("selectedId"):
+        root.setProperty("selectedId", b.marks[0]["id"]); app.processEvents()
+    mid = root.property("selectedId")
+    field = root.findChild(QObject, "lemmaField"); root.requestActivate(); field.forceActiveFocus()
+    field.setProperty("text", "typed"); said = []; b.message.connect(said.append)
+    root.findChild(QObject, "saveButton").clicked.emit(); app.processEvents()
+    check(b._marks[mid]["lemma"] == "typed" and said[-1] == f"Saved {PDF}", "Save keeps what is being typed")
     theme = root.findChild(QObject, "themeToggle")
     dark_before = theme.property("text") == "Light theme"
     theme.clicked.emit(); app.processEvents()

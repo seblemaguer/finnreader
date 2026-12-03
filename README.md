@@ -49,6 +49,10 @@ translation. You can keep marking words and type their translations yourself.
 Highlights are saved into the PDF itself, so other PDF readers show them too. The translations are saved in
 `book.json`, next to `book.pdf`.
 
+Everything is saved as you go. **Save** (Ctrl+S) writes it all at once, the dictionary of a shared copy included.
+**Save as** (Ctrl+Shift+S) makes a copy of the book with its highlights and vocabulary, and you continue in that
+copy; the original keeps what you did before.
+
 Want to share a book with its vocabulary? Turn on **Sharing** (the share button in the toolbar): the translations are then saved
 inside the PDF too, so the PDF alone is enough. Other PDF readers ignore them and show the book as usual. If a
 PDF's own vocabulary differs from the `book.json` next to it, FinnReader asks which one to keep.

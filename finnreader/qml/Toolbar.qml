@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The toolbar: open, zoom and reading mode, page number, translator, undo/redo, import/export, sharing, panel, theme, settings.
+// The toolbar: open, save, zoom and reading mode, page number, translator, undo/redo, import/export, sharing, panel, theme, settings.
 ToolBar {
     id: bar
     required property var reader       // the window (Main.qml): its state and actions
@@ -20,6 +20,8 @@ ToolBar {
         spacing: 2
 
         IconButton { iconName: "open"; text: "Open PDF (Ctrl+O)"; onClicked: bar.reader.openFile() }
+        IconButton { iconName: "save"; objectName: "saveButton"; text: "Save (Ctrl+S)"; enabled: backend.pageCount > 0; onClicked: bar.reader.save() }
+        IconButton { iconName: "save-as"; text: "Save as… (Ctrl+Shift+S)"; enabled: backend.pageCount > 0; onClicked: bar.reader.saveAs() }
         Label {
             text: backend.title || "FinnReader"
             font.pixelSize: 16; font.weight: Font.DemiBold

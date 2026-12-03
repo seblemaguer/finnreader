@@ -87,6 +87,62 @@ def test_every_mark_of_a_session_is_saved():
     assert len(highlights(pdf)) == 2 and len(backend(pdf).marks) == 2
 
 
+def test_save_and_save_as():
+    pdf = sample()
+    b = backend(pdf)
+    said = []
+    b.message.connect(said.append)
+    mark = lambda text: b.toggleMark([w for w in b.pageWords(0) if w["text"] == text][0])
+    mark("Talo")
+    wait(lambda: b.marks[0]["translation"])
+    b.save()
+    assert said[-1] == f"Saved {pdf}"
+    copy = pdf.with_name("kopio.pdf")
+    b.saveAs(m.QUrl.fromLocalFile(str(pdf.with_name("kopio"))))           # suffix added
+    assert b.path == b.cfg["last_file"] == str(copy) and said[-1] == f"Saved {copy}"
+    mark("vanha")                                                          # goes to the copy only
+    assert len(highlights(pdf)) == 1 and len(highlights(copy)) == 2
+    assert len(d.load_metadata(pdf)["marks"]) == 1 and len(d.load_metadata(copy)["marks"]) == 2
+    assert d.load_metadata(copy)["pdf"] == "kopio.pdf" and len(backend(copy).marks) == 2
+    b.undo()                                                               # undo continues across it
+    assert len(highlights(copy)) == 1
+    b.saveAs(m.QUrl.fromLocalFile(str(copy)))                              # same file: a plain save
+    assert said[-1] == f"Saved {copy}"
+    other = pdf.with_name("data.json")
+    other.write_text("{}")
+    b.saveAs(m.QUrl.fromLocalFile(str(other.with_suffix(".pdf"))))         # not ours to overwrite
+    b.saveAs(m.QUrl.fromLocalFile(str(pdf.with_suffix(""))))               # kirja -> kirja.pdf exists
+    b.saveAs(m.QUrl.fromLocalFile(str(pdf.parent / "missing" / "x.pdf")))
+    assert b.path == str(copy) and other.read_text() == "{}" and "Could not save as" in said[-1]
+    assert len(highlights(pdf)) == 1 and not list(pdf.parent.glob("*.tmp"))
+    # highlights that could not be saved are kept: by saving again, or under another name
+    real = d.save_pdf
+    def fail(doc, path): raise OSError("read-only")
+    d.save_pdf = fail
+    mark("vanha")
+    b.save()
+    assert "Could not save highlights" in said[-1] and len(highlights(copy)) == 1
+    d.save_pdf = real
+    rescued = pdf.with_name("rescued.pdf")
+    b.saveAs(m.QUrl.fromLocalFile(str(rescued)))
+    assert {x for _, x in highlights(rescued)} == {k["xref"] for k in b.marks} and len(b.marks) == 2
+    mark("Matti")
+    assert {x for _, x in highlights(rescued)} == {k["xref"] for k in b.marks} and len(b.marks) == 3
+    d.save_pdf = fail
+    mark("Matti")
+    d.save_pdf = real
+    b.save()
+    assert len(highlights(rescued)) == 2 and said[-1] == f"Saved {rescued}"
+    # a dictionary follows, and Save does not wait for the timer
+    shared = export.write(rescued, b._marks, "pdf-dictionary")
+    s = backend(shared)
+    s.saveAs(m.QUrl.fromLocalFile(str(pdf.with_name("shared2.pdf"))))
+    s.toggleMark([w for w in s.pageWords(0) if w["text"] == "Matti"][0])
+    s.save()
+    doc = pymupdf.open(s.path)
+    assert "matti" in doc[-1].get_text().lower() and not s._dictionary_timer.isActive()
+
+
 def test_lost_highlight_is_restored():
     pdf = sample()
     b = backend(pdf)

@@ -74,6 +74,14 @@ ApplicationWindow {
 
     // ---- actions
     function openFile() { openDialog.open() }
+    function commitEdit() { pages.forceActiveFocus() }   // a text field saves what was typed when it loses the focus
+    function save() { commitEdit(); backend.save() }
+    function saveAs() {
+        if (!backend.pageCount) return
+        commitEdit()
+        saveDialog.selectedFile = backend.fileUrl
+        saveDialog.open()
+    }
     function openSettings() { settingsDialog.open() }
     function zoomBy(step) { backend.saveConfig({ zoom: Math.min(1.0, Math.max(0.3, Math.round((cfg.zoom + step) * 10) / 10)) }) }
     function goToPage(p) {
@@ -134,6 +142,8 @@ ApplicationWindow {
     Component.onCompleted: if (backend.pageCount === 0 && cfg.last_file) backend.open(cfg.last_file)
 
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.openFile() }
+    Shortcut { sequences: [StandardKey.Save]; onActivated: root.save() }
+    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: root.saveAs() }   // StandardKey.SaveAs is empty on Windows
     Shortcut { sequences: [StandardKey.ZoomIn]; onActivated: root.zoomBy(0.1) }
     Shortcut { sequences: [StandardKey.ZoomOut]; onActivated: root.zoomBy(-0.1) }
     Shortcut { sequence: "Ctrl+E"; onActivated: backend.exportDocument() }
@@ -166,6 +176,13 @@ ApplicationWindow {
         id: openDialog
         nameFilters: ["PDF, subtitles or video (*.pdf *.srt *.vtt *.ass *.ssa *.mkv *.mp4 *.webm *.avi *.mov)", "PDF files (*.pdf)"]
         onAccepted: backend.open(selectedFile)   // the backend remembers it as last_file
+    }
+    FileDialog {
+        id: saveDialog
+        fileMode: FileDialog.SaveFile   // asks before replacing a file
+        defaultSuffix: "pdf"
+        nameFilters: ["PDF files (*.pdf)"]
+        onAccepted: backend.saveAs(selectedFile)
     }
     SettingsDialog { id: settingsDialog; reader: root; templateDialog: templateDialog }
     TemplateDialog { id: templateDialog; reader: root; format: settingsDialog.exportFormat }
