@@ -16,8 +16,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import pymupdf
+
 from . import dictionary
-from .document import Mark, PathLike, annotate, blocks, split_sentences
+from .document import Mark, PathLike, annotate, blocks, book_pages, split_sentences
 
 
 @dataclass(frozen=True)
@@ -155,6 +157,8 @@ def write(pdf_path: PathLike, marks: Mapping[str, Mark], fmt: str = "org", templ
           **info: Any) -> Path:
     """Write the export of a PDF next to it.
 
+    A PDF that already has a dictionary is its own ``pdf-dictionary`` export: its dictionary is replaced.
+
     Parameters
     ----------
     pdf_path : str or os.PathLike
@@ -175,6 +179,9 @@ def write(pdf_path: PathLike, marks: Mapping[str, Mark], fmt: str = "org", templ
     """
     out = output_path(pdf_path, fmt)
     if (f := FORMATS[fmt]).write:
+        with pymupdf.open(pdf_path) as doc:
+            if book_pages(doc) < len(doc):
+                out = Path(pdf_path)
         f.write(pdf_path, marks, out, **info)
     else:
         out.write_text(render(pdf_path, marks, fmt, template), encoding="utf-8")

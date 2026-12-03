@@ -17,7 +17,7 @@ import pymupdf
 
 from . import config
 from . import document as d
-from . import export
+from . import dictionary, export
 from . import subtitles
 from .translators import DEFAULT_OPUS_MODEL, ENGINES, OPUS, load_plugins, translate
 
@@ -83,7 +83,8 @@ def import_one(pdf: Path, cfg: config.Config) -> str:
     if migrated:
         doc = d.save_pdf(doc, pdf)
     if new or migrated or lemmas:
-        d.write_metadata(doc, pdf, marks, cfg["save_mode"] == "embedded", engines=cfg["translators"], **info)
+        doc = d.write_metadata(doc, pdf, marks, cfg["save_mode"] == "embedded", engines=cfg["translators"], **info)
+        dictionary.refresh(doc, pdf, marks)
     note = f", {migrated} restored in the PDF" if migrated else ""
     return f"{len(new)} new highlight(s) imported{note}" + (f", {failed} without translation" if failed else "")
 

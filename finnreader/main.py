@@ -14,13 +14,14 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 import pymupdf
-from PySide6.QtCore import Property, QObject, QSize, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QSize, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QIcon, QImage
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickControls2 import QQuickStyle
 
 from . import config
+from . import dictionary
 from . import document as d
 from . import export
 from . import languages
@@ -76,7 +77,7 @@ class PageProvider(QQuickImageProvider):
         page, scale = int(id_.split("/")[0]), float(id_.split("/")[1])
         with DOC_LOCK:
             doc = self.backend.doc
-            if doc is None or page >= len(doc):  # a late request for the previous book
+            if doc is None or page >= d.book_pages(doc):  # a late request for the previous book
                 return QImage()
             if self._book != self.backend.book:  # another book: drop its pages (not after a save, same pages)
                 self._cache.clear()
@@ -138,6 +139,9 @@ class Backend(QObject):
         self._marks: dict[str, Mark] = {}
         self._undo: list[dict[str, Mark]] = []  # earlier states of the marks, latest last
         self._redo: list[dict[str, Mark]] = []
+        # a mark is saved several times as its answers arrive: rewrite the dictionary once, after the last
+        self._dictionary_timer = QTimer(self, singleShot=True, interval=3000)
+        self._dictionary_timer.timeout.connect(self.updateDictionary)
         self._cache: dict[CacheKey, str] = {}
         self._pending: set[CacheKey] = set()
         self._words: dict[int, list[Word]] = {}
@@ -319,6 +323,7 @@ class Backend(QObject):
                 self._set_busy("Making a PDF from the subtitles…")
                 self.pool.submit(self._convert, path, str(pdf))
                 return
+        self.flushDictionary()  # first: reopening the same file must see it as rewritten
         try:
             doc = pymupdf.open(path)
             adjacent, embedded = d.load_metadata(path), d.load_embedded(doc)
@@ -370,6 +375,9 @@ class Backend(QObject):
             self.message.emit(f"Cannot read the vocabulary of {path}: {e}")
             doc.close()
             return
+        if path != self.path:
+            self.flushDictionary()  # of the book being left
+        self._dictionary_timer.stop()
         with DOC_LOCK:
             if self.doc:
                 self.doc.close()
@@ -393,13 +401,13 @@ class Backend(QObject):
 
     @Property(int, notify=docChanged)
     def pageCount(self) -> int:
-        """Number of pages, 0 without a document."""
-        return len(self.doc) if self.doc else 0
+        """Number of pages, without the dictionary made for other viewers; 0 without a document."""
+        return d.book_pages(self.doc) if self.doc else 0
 
     @Property(list, notify=docChanged)
     def pageSizes(self) -> list[list[float]]:
         """Width and height of each page, in PDF points."""
-        return [[p.rect.width, p.rect.height] for p in self.doc] if self.doc else []
+        return [[p.rect.width, p.rect.height] for p in self.doc.pages(0, self.pageCount)] if self.doc else []
 
     @Property(str, notify=docChanged)
     def title(self) -> str:
@@ -787,6 +795,27 @@ class Backend(QObject):
                                             source=self.source, target=self.target, engines=self.engines)
         except Exception as e:  # noqa: BLE001 - disk full, read-only file, …
             self.message.emit(f"Could not save the vocabulary: {e}")
+        if self.pageCount < len(self.doc):
+            self._dictionary_timer.start()
+
+    def flushDictionary(self) -> None:
+        """Rewrite the dictionary now if that is due: the book is being closed."""
+        if self._dictionary_timer.isActive():
+            self.updateDictionary()
+
+    @Slot()
+    def updateDictionary(self) -> None:
+        """Rewrite the dictionary at the end of the PDF, if it has one, with the current marks."""
+        self._dictionary_timer.stop()
+        if not self.doc or not self.path:
+            return
+        try:
+            with DOC_LOCK:
+                self.doc = dictionary.refresh(self.doc, self.path, self._marks)
+        except Exception as e:  # noqa: BLE001 - disk full, read-only file, …
+            if self.doc.is_closed:
+                self.doc = pymupdf.open(self.path)
+            self.message.emit(f"Could not update the dictionary: {e}")
 
     def _changed(self) -> None:
         """Save the metadata and tell QML that the marks changed."""
@@ -889,6 +918,11 @@ class Backend(QObject):
         if not self.path:
             return
         fmt = self.cfg["export_format"] if self.cfg["export_format"] in export.FORMATS else "org"
+        if export.FORMATS[fmt].write and self.doc and self.pageCount < len(self.doc):
+            self._save_metadata()  # already has a dictionary: it is its own export
+            self.updateDictionary()
+            self.message.emit(f"Dictionary updated in {self.path}")
+            return
         try:
             with DOC_LOCK:
                 out = export.write(self.path, self._marks, fmt, self.cfg["templates"].get(fmt),
@@ -939,6 +973,7 @@ def main() -> None:
     if len(sys.argv) > 1:
         backend.open(str(Path(sys.argv[1]).resolve()))
     ret = app.exec()
+    backend.flushDictionary()
     del engine  # tear QML down before the backend it binds to
     lemmas.shutdown()
     sys.exit(ret)

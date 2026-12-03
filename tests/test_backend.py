@@ -12,7 +12,7 @@ from PySide6.QtCore import QCoreApplication, QTimer
 
 from finnreader import main as m
 from finnreader import translators  # noqa: F401
-from finnreader import cli, config
+from finnreader import cli, config, dictionary, export
 from finnreader import document as d
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -250,10 +250,76 @@ def test_export_pdf_with_dictionary():
     assert len(d.load_embedded(doc)["marks"]) == 1                     # FinnReader reads the copy too
     doc.close()
     assert highlights(pdf) == [(0, b.marks[0]["xref"])] and len(pymupdf.open(pdf)) == first  # original untouched
-    b.open(str(out))                                                   # export the shared copy again
-    b.exportDocument()
-    again = pymupdf.open(out.with_suffix(".shared.pdf"))
-    assert again.page_count == first + 1 and len(again[0].get_links()) == 1   # dictionary replaced, not added
+
+    text_before = export.render(pdf, b._marks, "org").split("#+STARTUP")[1]
+    b.open(str(out))                                                   # FinnReader never shows the dictionary
+    assert b.pageCount == first == len(b.pageSizes) and len(b.doc) == first + 1
+    assert m.PageProvider(b).requestImage(f"{first}/1.0/0", None, None).isNull()
+    assert not m.PageProvider(b).requestImage("0/1.0/0", None, None).isNull()
+    assert export.render(out, b._marks, "org").split("#+STARTUP")[1] == text_before
+
+    def state():
+        with pymupdf.open(out) as doc:
+            return (len(doc), len(doc[0].get_links()), len(doc[first].get_links()), doc[first].get_text())
+    mark = b.marks[0]
+    b.setTranslation(mark["id"], "house")                              # saving replaces it, a little later
+    assert "TALO" in state()[3] and b._dictionary_timer.isActive()
+    wait(lambda: not b._dictionary_timer.isActive())
+    assert state()[:3] == (first + 1, 1, 1) and "house" in state()[3] and "TALO" not in state()[3]
+    for text in ("ja", "olivat"):
+        b.toggleMark([w for w in b.pageWords(0) if w["text"] == text][0])
+    ids = {mk["id"] for mk in b.marks}
+    b.open(str(out))                                                   # or at once when the book is closed
+    assert state()[0] == first + 1 and state()[2] == 3 and len(b.marks) == 3 and {mk["id"] for mk in b.marks} == ids
+    assert [xref for _, xref in highlights(out)] == [mk["xref"] for mk in b.marks]
+    same = out.read_bytes()
+    b.updateDictionary()
+    assert out.read_bytes() == same                                    # nothing changed: not written
+    b.exportDocument()                                                 # its own export: no .shared.shared.pdf
+    cli.export_one(out, b.cfg, "pdf-dictionary")
+    assert [f.name for f in sorted(pdf.parent.glob("*.pdf"))] == ["kirja.pdf", "kirja.shared.pdf"]
+    assert state()[:3] == (first + 1, 3, 3)
+    b.open(str(out))
+    for mid in ids:
+        b.removeMark(mid)
+    b.flushDictionary()
+    assert state()[:3] == (first + 1, 0, 0) and b.pageCount == first
+    check = subprocess.run(["qpdf", "--check", str(out)], capture_output=True, text=True)
+    assert check.returncode == 0, check.stdout + check.stderr
+
+
+def test_dictionary_pages_are_tagged():
+    pdf = sample()
+    out = pdf.with_name("x.pdf")
+    b = backend(pdf)
+    b.toggleMark([w for w in b.pageWords(0) if w["text"] == "Talo"][0])
+    dictionary.write(pdf, b._marks, out)
+    doc = pymupdf.open(out)
+    n = d.book_pages(doc)
+    doc.new_page(0)                                                    # another program added a page
+    assert d.book_pages(doc) == n + 1
+    doc = pymupdf.open(pdf)                                            # the first version: a number in the catalog
+    doc.new_page().insert_text((50, 50), "Dictionary")
+    doc.xref_set_key(doc.pdf_catalog(), d.DICTIONARY_KEY, str(n))
+    assert d.book_pages(doc) == n
+    doc.xref_set_key(doc.pdf_catalog(), d.DICTIONARY_KEY, "1")         # wrong by now: never hide the book
+    assert d.book_pages(doc) == n + 1
+
+
+def test_dictionary_layout():
+    """Every entry and reference gets its place: many words, an entry longer than a page, odd page sizes."""
+    def mark(i, head):
+        return dict(id=str(i), page=i % 30, keys=[f"{i % 30}:{i}:0:0"], rects=[[50, 60, 90, 72]], lookup=head,
+                    lemma=head, translation="translation " * (i % 9))
+    marks = {str(i): mark(i, f"sana{i % 200}") for i in range(600)}
+    marks |= {str(i): mark(i, "pitkä") for i in range(600, 4600)}
+    found = dictionary.entries(marks)
+    for w, h in ((595, 842), (420, 595), (1920, 1080), (100, 100)):
+        pages, places = dictionary._layout(found, pymupdf.Rect(0, 0, w, h))
+        assert len(places) == len(found)
+        for (_, _, ms), where in zip(found, places):
+            assert set(where) == {"e", *(f"r{j}" for j in range(len(ms)))}, (w, h)
+            assert all(page < len(pages) for page, _ in where.values())
 
 
 def test_migrate_v1():

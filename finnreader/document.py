@@ -209,6 +209,35 @@ def embed_metadata(doc: pymupdf.Document, data: Mapping[str, Any]) -> None:
     doc.update_stream(xref, json.dumps(data, ensure_ascii=False).encode("utf-8"), compress=True)
 
 
+# Tags each page of the dictionary added for other PDF viewers (see finnreader.dictionary). The tag is
+# on the pages themselves: it stays right when another program adds or removes pages of the book.
+DICTIONARY_KEY = "FinnReaderDictionary"
+
+
+def book_pages(doc: pymupdf.Document) -> int:
+    """Count the pages of the book, without the dictionary at its end: FinnReader never shows that.
+
+    Parameters
+    ----------
+    doc : pymupdf.Document
+        The open PDF.
+
+    Returns
+    -------
+    int
+        The number of pages; those from there on are the dictionary.
+    """
+    # shortcut: pages another program appends after the dictionary make it visible; allow for that if it happens
+    n = len(doc)
+    while n > 1 and doc.xref_get_key(doc.page_xref(n - 1), DICTIONARY_KEY)[0] == "string":
+        n -= 1
+    if n == len(doc):  # the first version kept the first page's number in the catalog instead
+        kind, value = doc.xref_get_key(doc.pdf_catalog(), DICTIONARY_KEY)
+        if kind == "int" and 0 < int(value) < n and doc[int(value)].get_text().startswith("Dictionary"):
+            return int(value)
+    return n
+
+
 def same_marks(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
     """Tell whether two metadata hold the same marks, translations included, in any order.
 
@@ -518,7 +547,7 @@ def find_new_highlights(doc: pymupdf.Document, marks: Mapping[str, Mark], color:
     """
     known = {m["xref"] for m in marks.values()}
     return [make_mark(page.number, ws, xref, color, **info)
-            for page in doc for xref, ws in find_highlights(page, page_words(page), color) if xref not in known]
+            for page in doc.pages(0, book_pages(doc)) for xref, ws in find_highlights(page, page_words(page), color) if xref not in known]
 
 
 def find_highlights(page: pymupdf.Page, words: Sequence[Word], color: str,
@@ -750,7 +779,7 @@ def blocks(pdf_path: PathLike, marks: Mapping[str, Mark]) -> tuple[str, list[Blo
     tr_by_last_key = {m["keys"][-1]: m.get("translation", "") for m in marks.values()}
     out: list[Block] = []
     hi = 0
-    for page in doc:
+    for page in doc.pages(0, book_pages(doc)):
         by_block: dict[int, list[Word]] = {}
         for w in page_words(page):
             by_block.setdefault(w["block"], []).append(w)

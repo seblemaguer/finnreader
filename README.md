@@ -62,10 +62,13 @@ vocabulary and translates them.
 sentence per line, and your words appear as `talo[house]`. Choose the format and edit its template in
 **Settings → Export**.
 
-To share a book with a reader who uses any PDF app, choose **pdf-dictionary**: it writes `book.shared.pdf`, a copy
-with your highlights and a dictionary at the end (each word's dictionary form and translation). Clicking a
-highlighted word jumps to its entry, and each entry links back to every place the word appears. FinnReader
-opens the copy like any book, with its vocabulary, and still shows translations when you click.
+To share a book with someone who uses any PDF reader, choose **pdf-dictionary**: it writes `book.shared.pdf`, a copy
+with your highlights and a dictionary at the end. Clicking a highlighted word jumps to its dictionary form and
+translation; the page numbers there lead back to each place you marked it.
+
+The dictionary is only for other PDF readers: FinnReader never shows it. When you open such a copy in FinnReader and
+change its vocabulary, its dictionary is replaced a few seconds later, or when you close the book. There is only
+ever one.
 
 ## Films
 
