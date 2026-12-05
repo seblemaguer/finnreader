@@ -19,7 +19,8 @@ uv run finnreader book.pdf
 
 The first translation downloads the translation model (about 300 MB). After that, FinnReader works without internet.
 
-Prefer an installer? There are installers for Windows, macOS and Linux that work offline from the first start: see
+Prefer a ready-made app? For Windows, macOS and Linux there are versions that run without installing (double-click
+and read) and installers, all working offline from the first start: see
 [packaging/README.md](packaging/README.md).
 
 ## Reading

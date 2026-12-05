@@ -1,5 +1,6 @@
-# FinnReader installers for Linux, Windows and macOS (PyInstaller builds on each OS's own runner).
-# Run it from the Actions tab, or push a tag v*; the installers are attached to the run as artifacts.
+# FinnReader for Linux, Windows and macOS (PyInstaller builds on each OS's own runner): an installer for each, plus
+# versions that run without installing (Linux AppImage, Windows zip; the macOS app runs from its disk image).
+# Run it from the Actions tab, or push a tag v*; the files are attached to the run as artifacts.
 # Each one works offline from the start: the default Finnish -> English model is inside.
 name: build
 
@@ -14,9 +15,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, installer: FinnReader-linux-x86_64.tar.gz }        # oldest glibc = widest Linux support
-          - { os: windows-latest, installer: FinnReader-windows-x86_64-setup.exe }
-          - { os: macos-14, installer: FinnReader-macos-arm64.dmg }                # Apple Silicon
+          - { os: ubuntu-22.04, name: FinnReader-linux-x86_64 }   # oldest glibc = widest Linux support
+          - { os: windows-latest, name: FinnReader-windows-x86_64 }
+          - { os: macos-14, name: FinnReader-macos-arm64 }        # Apple Silicon
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -33,22 +34,31 @@ jobs:
         run: uv run python packaging/fetch_model.py
       - name: Build
         run: uv run pyinstaller --noconfirm packaging/finnreader.spec
-      - name: Smoke test (offline translation with the bundled model)
+      - name: Smoke test (offline translation with the bundled model, and the window opens)
         env:
           HF_HUB_OFFLINE: "1"
           HF_HOME: ${{ runner.temp }}/no-cache   # nothing downloaded before: only the bundled model can work
+          QT_QPA_PLATFORM: offscreen
         run: |
           app=dist/finnreader/finnreader-cli
           [ "$RUNNER_OS" = macOS ] && app=dist/FinnReader.app/Contents/MacOS/finnreader-cli
           "$app" --help
           "$app" subtitles samples/elokuva.srt -o "$RUNNER_TEMP/elokuva.pdf"
-          QT_QPA_PLATFORM=offscreen uv run python packaging/smoke_test.py "$app"
+          uv run python packaging/smoke_test.py "$app"
       - name: Installer (Linux)
         if: runner.os == 'Linux'
         run: |
           mkdir FinnReader && cp -R dist/finnreader FinnReader/
           cp packaging/linux/install.sh packaging/linux/finnreader.desktop FinnReader/
-          tar czf "${{ matrix.installer }}" FinnReader
+          tar czf "${{ matrix.name }}.tar.gz" FinnReader
+      - name: AppImage (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # shortcut: appimagetool's "continuous" release is not pinned; pin a version if a build ever breaks on it
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          packaging/linux/appimage.sh "$RUNNER_TEMP/appimagetool"
+          APPIMAGE_EXTRACT_AND_RUN=1 ./FinnReader-linux-x86_64.AppImage --help
       - name: Installer (Windows)
         if: runner.os == 'Windows'
         run: |
@@ -56,13 +66,18 @@ jobs:
           choco install innosetup -y --no-progress
           version=$(uv run python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
           iscc //DVersion="$version" packaging/windows/finnreader.iss
+      - name: Portable zip (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cp -R dist/finnreader FinnReader
+          7z a -tzip "${{ matrix.name }}.zip" FinnReader
       - name: Installer (macOS)
         if: runner.os == 'macOS'
         run: |
           mkdir dmg && cp -R dist/FinnReader.app dmg/ && ln -s /Applications dmg/Applications
-          hdiutil create -volname FinnReader -srcfolder dmg -ov -format UDZO "${{ matrix.installer }}"
+          hdiutil create -volname FinnReader -srcfolder dmg -ov -format UDZO "${{ matrix.name }}.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.installer }}
-          path: ${{ matrix.installer }}
+          name: ${{ matrix.name }}
+          path: FinnReader-*.*
           retention-days: 30

@@ -1,6 +1,7 @@
 # PyInstaller spec: `uv run pyinstaller packaging/finnreader.spec` -> dist/finnreader/ (dist/FinnReader.app on macOS)
 # Builds on the OS it runs on (no cross-compilation): see packaging/README.md.
 # Run `uv run python packaging/fetch_model.py` first to bundle the default translation model.
+import re
 import sys
 from pathlib import Path
 
@@ -23,7 +24,17 @@ except ImportError:
     print("transformers not installed: building without the offline opus-mt translator")
 
 a = Analysis([str(ROOT / "packaging" / "run.py")], pathex=[str(ROOT)], datas=datas, hiddenimports=hiddenimports,
-             excludes=["tkinter", "matplotlib", "IPython", "pytest"])
+             excludes=["tkinter", "matplotlib", "IPython", "pytest", "onnxruntime", "pymupdf.layout", "pymupdf4llm"])
+
+# What the hooks collect but FinnReader never uses: about 340 MB. Qt brings every QML module it has (a whole
+# Chromium in WebEngine, 3D, charts, Qt 5 effects…), torch its C++ tests, PyMuPDF 2.1 its layout analysis and the ONNX runtime.
+# smoke_test.py opens the window with the build: a part that is needed after all fails there.
+UNUSED = re.compile(r"webengine|webchannel|webview|websockets|quick3d|qt6?3d|scene[23]d|charts|graphs|datavisualization"
+                    r"|multimedia|spatialaudio|texttospeech|positioning|location|sensors|scxml|statemachine"
+                    r"|remoteobjects|virtualkeyboard|shadertools|qt6?pdf|qtquick/pdf|imageformats/(lib)?qpdf|qt6?test"
+                    r"|quicktest|qmltooling|qt5compat|torch/test/|torch/bin/(?!torch_shm_manager)|pymupdf/layout|pymupdf/mupdf-devel|onnxruntime")
+a.binaries = [x for x in a.binaries if not UNUSED.search(x[0].replace("\\", "/").lower())]
+a.datas = [x for x in a.datas if not UNUSED.search(x[0].replace("\\", "/").lower())]
 pyz = PYZ(a.pure)
 
 gui = EXE(pyz, a.scripts, [], exclude_binaries=True, name="finnreader", console=False, icon=ICON,

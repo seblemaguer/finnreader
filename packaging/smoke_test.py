@@ -1,10 +1,13 @@
-"""Check a standalone build: it translates offline with its bundled model and the default settings.
+"""Check a standalone build: it translates offline with its bundled model and the default settings, and
+its window opens (every Qt part it needs is there).
 
 Usage: python packaging/smoke_test.py PATH/TO/finnreader-cli
-Run it with HF_HUB_OFFLINE=1 and an empty HF_HOME, so that only the bundled model can work.
+Run it with HF_HUB_OFFLINE=1 and an empty HF_HOME, so that only the bundled model can work, and with
+QT_QPA_PLATFORM=offscreen where there is no screen. The reader is ``finnreader`` next to ``finnreader-cli``.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -41,6 +44,36 @@ def main(cli: str) -> None:
     org = pdf.with_suffix(".org").read_text(encoding="utf-8")
     assert "ikkunat[windows]" in org, org
     print("ok: translated offline with the bundled model (ikkunat -> windows)")
+    window(Path(cli).with_name(Path(cli).name.replace("-cli", "")), pdf, tmp)
+
+
+def window(app: Path, pdf: Path, home: Path, seconds: int = 20) -> None:
+    """Open a book with the reader and check it is still running a while later, with no QML error.
+
+    Parameters
+    ----------
+    app : Path
+        The build's ``finnreader`` program.
+    pdf : Path
+        A book.
+    home : Path
+        Used as the home folder, so the reader's settings stay out of the real one.
+    seconds : int
+        How long the reader must run.
+    """
+    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "QT_FORCE_STDERR_LOGGING": "1"}
+    with subprocess.Popen([app, pdf], env=env, stderr=subprocess.PIPE, text=True) as proc:
+        try:
+            proc.wait(seconds)
+            running = False
+        except subprocess.TimeoutExpired:  # still running: what we want
+            running = True
+            proc.kill()
+        log = proc.stderr.read()
+    broken = [line for line in log.splitlines() if "is not installed" in line or "Cannot load library" in line
+              or "Could not load the Qt platform plugin" in line or "Traceback" in line]
+    assert running and not broken, log
+    print(f"ok: the window opened and ran {seconds} s")
 
 
 if __name__ == "__main__":
