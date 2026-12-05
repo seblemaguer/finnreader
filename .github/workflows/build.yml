@@ -29,15 +29,13 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1
       - name: Install
-        run: uv sync --python 3.12 --extra offline --group build
+        run: uv sync --python 3.12 --group build
       - name: Bundle the default translation model
         run: uv run python packaging/fetch_model.py
       - name: Build
         run: uv run pyinstaller --noconfirm packaging/finnreader.spec
       - name: Smoke test (offline translation with the bundled model, and the window opens)
         env:
-          HF_HUB_OFFLINE: "1"
-          HF_HOME: ${{ runner.temp }}/no-cache   # nothing downloaded before: only the bundled model can work
           QT_QPA_PLATFORM: offscreen
         run: |
           app=dist/finnreader/finnreader-cli

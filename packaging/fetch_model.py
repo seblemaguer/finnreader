@@ -1,7 +1,7 @@
 """Prepare the translation model bundled with the standalone builds, so they work offline from the start.
 
-The default model (Finnish -> English) is downloaded once and stored in half precision: 146 MB instead
-of 288 MB, with the same translations. FinnReader loads it back in full precision.
+The default model (Finnish -> English) is downloaded once and converted for CTranslate2 (see
+:mod:`finnreader.marian`): about 150 MB, the same translations as the original.
 
 Run from the project folder, before PyInstaller::
 
@@ -14,13 +14,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from finnreader import marian
 from finnreader.translators import DEFAULT_OPUS_MODEL
 
 MODELS = Path(__file__).with_name("models")
 
 
 def fetch(name: str) -> Path:
-    """Download a MarianMT model and save it in half precision.
+    """Download an opus-mt model and convert it.
 
     Parameters
     ----------
@@ -33,12 +34,7 @@ def fetch(name: str) -> Path:
         The folder the model was saved to (skipped when it already exists).
     """
     out = MODELS / name.split("/")[-1]
-    if (out / "config.json").exists():
-        return out
-    from transformers import MarianMTModel, MarianTokenizer
-    MarianTokenizer.from_pretrained(name).save_pretrained(out)
-    MarianMTModel.from_pretrained(name).half().save_pretrained(out)
-    return out
+    return out if (out / "model.bin").exists() else marian.download(name, MODELS)
 
 
 if __name__ == "__main__":

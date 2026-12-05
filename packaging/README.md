@@ -35,7 +35,7 @@ On GitHub, the workflow `.github/workflows/build.yml` builds all of them. Start 
 Locally, on the system you want to build for:
 
 ```bash
-uv sync --extra offline --group build
+uv sync --group build
 ```
 
 ```bash
@@ -46,14 +46,14 @@ uv run python packaging/fetch_model.py
 uv run pyinstaller --noconfirm packaging/finnreader.spec
 ```
 
-The second step downloads the Finnish → English model once and stores it at half size (146 MB instead of 288 MB, same translations) in `packaging/models/`, which the build includes. The app ends up in `dist/finnreader/`, or `dist/FinnReader.app` on macOS. The installers and the other downloads are made by the workflow's last steps: `install.sh` and `linux/appimage.sh` (with [appimagetool](https://github.com/AppImage/appimagetool)) for Linux, Inno Setup and a zip for Windows, `hdiutil` for macOS.
+The second step downloads the Finnish → English model once and converts it for CTranslate2 (about 150 MB, the same translations) in `packaging/models/`, which the build includes. The app ends up in `dist/finnreader/`, or `dist/FinnReader.app` on macOS. The installers and the other downloads are made by the workflow's last steps: `install.sh` and `linux/appimage.sh` (with [appimagetool](https://github.com/AppImage/appimagetool)) for Linux, Inno Setup and a zip for Windows, `hdiutil` for macOS.
 
-The spec leaves out what the build tools collect but FinnReader never uses: Qt's web browser, 3D, charts and the like, PyTorch's tests, and PyMuPDF's layout analysis.
+The spec leaves out what the build tools collect but FinnReader never uses: Qt's web browser, 3D, charts and the like, and PyMuPDF's layout analysis.
 
 ## Notes
 
-- **Size**: about 1.3 GB unpacked, mostly PyTorch (520 MB), which runs the translation model, Qt (180 MB) and the model itself (146 MB).
-- **Other languages**: their opus-mt models are downloaded the first time they are used (300 MB to 1 GB each), then work offline too.
+- **Size**: about 670 MB unpacked: Qt (175 MB), the translation model (150 MB), CTranslate2, which runs it (85 MB), PyMuPDF (55 MB) and Python.
+- **Other languages**: their opus-mt models are downloaded the first time they are used (300 MB to 1 GB each, kept at half that size), then work offline too.
 - **Videos**: reading subtitles from a video (or `.vtt`/`.ass` files) needs `ffmpeg` on the system: `apt install ffmpeg`, `brew install ffmpeg`, or `winget install ffmpeg`. `.srt` files never need it.
 - **Two programs**: `finnreader` opens the reader, and `finnreader-cli` runs `import`, `export` and `subtitles` in a terminal. Windows programs with a window cannot print to a terminal.
 - **Plugins**: Python plugins can only import what the build contains, plus the standard library. Command plugins work everywhere.

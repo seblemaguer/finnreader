@@ -14,7 +14,7 @@ from typing import Any
 
 from deep_translator.constants import GOOGLE_LANGUAGES_TO_CODES, MY_MEMORY_LANGUAGES_TO_CODES
 
-from .translators import bundled_model
+from . import marian
 
 SNAPSHOT = Path(__file__).with_name("opus_models.json")
 GOOGLE = set(GOOGLE_LANGUAGES_TO_CODES.values())
@@ -146,22 +146,19 @@ def targets(source: str, translators: Iterable[str] = ()) -> list[dict[str, Any]
 
 
 def downloaded(model: str) -> bool:
-    """Tell whether a Hugging Face model is already on this computer.
+    """Tell whether an opus-mt model is already on this computer, ready to use offline.
 
     Parameters
     ----------
     model : str
-        Model name, e.g. ``"Helsinki-NLP/opus-mt-fi-en"``, or a local directory.
+        Hub model name, e.g. ``"Helsinki-NLP/opus-mt-fi-en"``, or a folder holding a converted model.
 
     Returns
     -------
     bool
         True when it can be used offline.
     """
-    if Path(model).is_dir() or bundled_model(model):
-        return True
-    from huggingface_hub import try_to_load_from_cache
-    return isinstance(try_to_load_from_cache(model, "config.json"), str)
+    return marian.find(model) is not None
 
 
 def pair(source: str, target: str, translators: Iterable[str], remembered: dict[str, Any] | None) -> dict[str, Any]:
@@ -206,20 +203,26 @@ def pair(source: str, target: str, translators: Iterable[str], remembered: dict[
 def update_snapshot() -> int:
     """Refresh the bundled list of opus-mt models from the Hugging Face hub (needs a network).
 
-    Only the models translating one language into one other are kept.
+    Only the models translating one language into one other are kept, and only those FinnReader can
+    convert (:mod:`finnreader.marian` reads their TensorFlow weights).
 
     Returns
     -------
     int
         Number of language pairs.
     """
-    from huggingface_hub import HfApi
+    import urllib.request
     rank = {"": 0, "tc-base-": 1, "tc-big-": 2}
     pairs: dict[str, list[tuple[int, str]]] = {}
-    for model in HfApi().list_models(author="Helsinki-NLP", search="opus-mt"):
-        m = re.fullmatch(r"Helsinki-NLP/opus-mt-(tc-big-|tc-base-)?([a-z]{2,3})-([a-z]{2,3})", model.id)
-        if m:
-            pairs.setdefault(f"{m[2]}-{m[3]}", []).append((rank[m[1] or ""], model.id))
+    url: str | None = "https://huggingface.co/api/models?author=Helsinki-NLP&search=opus-mt&full=true&limit=1000"
+    while url:
+        with urllib.request.urlopen(url, timeout=60) as r:
+            for model in json.load(r):
+                m = re.fullmatch(r"Helsinki-NLP/opus-mt-(tc-big-|tc-base-)?([a-z]{2,3})-([a-z]{2,3})", model["id"])
+                if m and "tf_model.h5" in {f["rfilename"] for f in model.get("siblings", [])}:
+                    pairs.setdefault(f"{m[2]}-{m[3]}", []).append((rank[m[1] or ""], model["id"]))
+            link = r.headers.get("Link", "")  # the next page, if any
+            url = link.split(";")[0].strip("<> ") if 'rel="next"' in link else None
     data = {k: [i for _, i in sorted(v)] for k, v in sorted(pairs.items())}
     SNAPSHOT.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     return len(data)

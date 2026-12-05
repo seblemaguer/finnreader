@@ -2,7 +2,7 @@
 its window opens (every Qt part it needs is there).
 
 Usage: python packaging/smoke_test.py PATH/TO/finnreader-cli
-Run it with HF_HUB_OFFLINE=1 and an empty HF_HOME, so that only the bundled model can work, and with
+It runs the build with an empty home folder, so that only the bundled model can work. Run it with
 QT_QPA_PLATFORM=offscreen where there is no screen. The reader is ``finnreader`` next to ``finnreader-cli``.
 """
 from __future__ import annotations
@@ -40,7 +40,7 @@ def main(cli: str) -> None:
     doc.close()
     config = ["--config", str(tmp / "config.yaml")]  # created with the defaults: fi -> en with opus-mt
     for command in ("import", "export"):
-        subprocess.run([cli, *config, command, str(pdf)], check=True)
+        subprocess.run([cli, *config, command, str(pdf)], check=True, env=isolated(tmp))
     org = pdf.with_suffix(".org").read_text(encoding="utf-8")
     assert "ikkunat[windows]" in org, org
     print("ok: translated offline with the bundled model (ikkunat -> windows)")
@@ -61,7 +61,7 @@ def window(app: Path, pdf: Path, home: Path, seconds: int = 20) -> None:
     seconds : int
         How long the reader must run.
     """
-    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "QT_FORCE_STDERR_LOGGING": "1"}
+    env = {**isolated(home), "QT_FORCE_STDERR_LOGGING": "1"}
     with subprocess.Popen([app, pdf], env=env, stderr=subprocess.PIPE, text=True) as proc:
         try:
             proc.wait(seconds)
@@ -74,6 +74,12 @@ def window(app: Path, pdf: Path, home: Path, seconds: int = 20) -> None:
               or "Could not load the Qt platform plugin" in line or "Traceback" in line]
     assert running and not broken, log
     print(f"ok: the window opened and ran {seconds} s")
+
+
+def isolated(home: Path) -> dict[str, str]:
+    """Return the environment with `home` as the home folder: no settings and no downloaded models of this computer."""
+    return {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "XDG_CACHE_HOME": str(home / ".cache"),
+            "XDG_CONFIG_HOME": str(home / ".config")}
 
 
 if __name__ == "__main__":

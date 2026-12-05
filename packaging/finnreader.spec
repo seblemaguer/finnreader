@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files
 
 ROOT = Path(SPECPATH).parent
 PKG = ROOT / "finnreader"
@@ -17,22 +17,17 @@ for model in sorted((ROOT / "packaging" / "models").glob("*/")):  # see fetch_mo
     datas.append((str(model), f"finnreader/models/{model.name}"))
     print(f"bundling the model {model.name}")
 hiddenimports = ["finnreader.cli", "finnreader.subtitles", "simplemma"]
-try:  # offline extra installed: bundle opus-mt (torch makes the app ~1 GB)
-    import transformers  # noqa: F401
-    hiddenimports += collect_submodules("transformers.models.marian") + ["sentencepiece", "sacremoses"]
-except ImportError:
-    print("transformers not installed: building without the offline opus-mt translator")
 
 a = Analysis([str(ROOT / "packaging" / "run.py")], pathex=[str(ROOT)], datas=datas, hiddenimports=hiddenimports,
-             excludes=["tkinter", "matplotlib", "IPython", "pytest", "onnxruntime", "pymupdf.layout", "pymupdf4llm"])
+             excludes=["tkinter", "matplotlib", "IPython", "pytest", "torch", "transformers", "onnxruntime", "pymupdf.layout", "pymupdf4llm"])
 
 # What the hooks collect but FinnReader never uses: about 340 MB. Qt brings every QML module it has (a whole
-# Chromium in WebEngine, 3D, charts, Qt 5 effects…), torch its C++ tests, PyMuPDF 2.1 its layout analysis and the ONNX runtime.
+# Chromium in WebEngine, 3D, charts, Qt 5 effects…), PyMuPDF 2.1 its layout analysis and the ONNX runtime.
 # smoke_test.py opens the window with the build: a part that is needed after all fails there.
 UNUSED = re.compile(r"webengine|webchannel|webview|websockets|quick3d|qt6?3d|scene[23]d|charts|graphs|datavisualization"
                     r"|multimedia|spatialaudio|texttospeech|positioning|location|sensors|scxml|statemachine"
                     r"|remoteobjects|virtualkeyboard|shadertools|qt6?pdf|qtquick/pdf|imageformats/(lib)?qpdf|qt6?test"
-                    r"|quicktest|qmltooling|qt5compat|torch/test/|torch/bin/(?!torch_shm_manager)|pymupdf/layout|pymupdf/mupdf-devel|onnxruntime")
+                    r"|quicktest|qmltooling|qt5compat|pymupdf/layout|pymupdf/mupdf-devel|onnxruntime")
 a.binaries = [x for x in a.binaries if not UNUSED.search(x[0].replace("\\", "/").lower())]
 a.datas = [x for x in a.datas if not UNUSED.search(x[0].replace("\\", "/").lower())]
 pyz = PYZ(a.pure)

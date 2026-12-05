@@ -11,13 +11,17 @@ Built-in translators:
 
 | name       | where   | notes                                                                     |
 |------------|---------|---------------------------------------------------------------------------|
-| `opus-mt`  | offline | MarianMT model `opus_model` (default `Helsinki-NLP/opus-mt-{SRC}-{TGT}`)  |
+| `opus-mt`  | offline | opus-mt model `opus_model` (default `Helsinki-NLP/opus-mt-{SRC}-{TGT}`), run by CTranslate2 |
 | `google`   | online  | Google Translate via `deep-translator`                                    |
 | `mymemory` | online  | MyMemory via `deep-translator`                                            |
 
 You can add more in two ways: a **command** (any program) or a **Python plugin** (any library).
 They appear in Settings → *Translators* for every language pair (FinnReader cannot know which languages they
 support), unticked until you turn them on.
+
+`opus_model` is a model of the Hugging Face hub, downloaded and converted for CTranslate2 the first time it is used
+(into `~/.cache/finnreader/models/`), or the folder of a model already converted for CTranslate2. Only Marian models
+published with TensorFlow weights (`tf_model.h5`) can be converted, which is nearly all the Helsinki-NLP ones.
 
 The list of opus-mt models offered in Settings is a snapshot of the Hugging Face hub. To refresh it:
 

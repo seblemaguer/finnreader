@@ -8,11 +8,11 @@ dependencies = [
     "deep-translator>=1.11",
     "pyyaml>=6",
     "simplemma>=2.0.0",
+    # offline translation with opus-mt: CTranslate2 runs the models, h5py reads them once to convert them
+    "ctranslate2>=4.5",
+    "sentencepiece>=0.2",
+    "h5py>=3.10",
 ]
-
-[project.optional-dependencies]
-# offline translation with opus-mt (MarianMT)
-offline = ["transformers>=4.40", "torch>=2.3", "sentencepiece>=0.2", "sacremoses>=0.1"]
 
 [project.scripts]
 finnreader = "finnreader.main:main"
@@ -20,15 +20,6 @@ finnreader = "finnreader.main:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
-
-# CPU-only torch: avoids pulling several GB of CUDA libraries
-[tool.uv.sources]
-torch = { index = "pytorch-cpu" }
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
 
 [dependency-groups]
 # standalone apps for Linux, macOS and Windows: see packaging/README.md

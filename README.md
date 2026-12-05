@@ -10,14 +10,15 @@ It works offline, and it can turn a film's subtitles into a book you can read.
 You need [uv](https://docs.astral.sh/uv/). In this folder:
 
 ```bash
-uv sync --extra offline
+uv sync
 ```
 
 ```bash
 uv run finnreader book.pdf
 ```
 
-The first translation downloads the translation model (about 300 MB). After that, FinnReader works without internet.
+The first translation downloads the translation model (about 300 MB, kept as 150 MB). After that, FinnReader works
+without internet.
 
 Prefer a ready-made app? For Windows, macOS and Linux there are versions that run without installing (double-click
 and read) and installers, all working offline from the first start: see
