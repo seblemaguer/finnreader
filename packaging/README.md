@@ -48,6 +48,26 @@ uv run pyinstaller --noconfirm packaging/finnreader.spec
 
 The second step downloads the Finnish → English model once and converts it for CTranslate2 (about 150 MB, the same translations) in `packaging/models/`, which the build includes. The app ends up in `dist/finnreader/`, or `dist/FinnReader.app` on macOS. The installers and the other downloads are made by the workflow's last steps: `install.sh` and `linux/appimage.sh` (with [appimagetool](https://github.com/AppImage/appimagetool)) for Linux, Inno Setup and a zip for Windows, `hdiutil` for macOS.
 
+### The Linux AppImage
+
+After the three steps above, on Linux (x86-64). Get appimagetool once:
+
+```bash
+curl -fL -o build/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+```
+
+```bash
+chmod +x build/appimagetool
+```
+
+Then make the AppImage from the build in `dist/finnreader/`:
+
+```bash
+packaging/linux/appimage.sh build/appimagetool
+```
+
+It writes `FinnReader-linux-x86_64.AppImage` in the project folder. Try it with `./FinnReader-linux-x86_64.AppImage book.pdf`. The script runs appimagetool without FUSE, so it also works where FUSE is not installed. Run without an argument, it only prepares the folder that goes into the AppImage, `build/FinnReader.AppDir/`, whose `AppRun` starts FinnReader as the AppImage would.
+
 The spec leaves out what the build tools collect but FinnReader never uses: Qt's web browser, 3D, charts and the like, and PyMuPDF's layout analysis.
 
 ## Notes

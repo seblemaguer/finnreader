@@ -4,3 +4,6 @@ build/
 dist/
 *.json.tmp
 packaging/models/
+
+# made by the packaging steps (packaging/README.md)
+FinnReader-*.*
