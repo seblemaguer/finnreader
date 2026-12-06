@@ -56,6 +56,7 @@ DEFAULTS: Config = {
     },
     "last_file": "",
     "export_format": "org",              # a name in export.FORMATS
+    "tsv_keep_case": False,              # TSV export: keep the capitals of the word and its translation (else lower case)
     "templates": {name: f.template for name, f in FORMATS.items() if f.template},  # {ID} {TITLE} {DATE} {CONTENT}
 }
 

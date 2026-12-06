@@ -29,6 +29,7 @@ Dialog {
         themeCombo.currentIndex = Math.max(0, themeCombo.indexOfValue(cfg.theme))
         for (let i = 0; i < gestureRows.count; i++) gestureRows.itemAt(i).reset()
         formatCombo.currentIndex = Math.max(0, backend.exportFormats.indexOf(cfg.export_format))
+        keepCaseSwitch.checked = cfg.tsv_keep_case
         sharingSwitch.checked = cfg.save_mode === "embedded"
     }
 
@@ -42,7 +43,7 @@ Dialog {
             highlight_color: colorSwatch.color.toString(), highlight_opacity: opacitySlider.value,
             hover_delay: delayBox.value, continuous: continuousSwitch.checked, theme: themeCombo.currentValue,
             interactions: interactions(),
-            export_format: formatCombo.currentText,
+            export_format: formatCombo.currentText, tsv_keep_case: keepCaseSwitch.checked,
             save_mode: sharingSwitch.checked ? "embedded" : "adjacent"
         })
         reader.retranslate()
@@ -291,6 +292,17 @@ Dialog {
                 Layout.preferredWidth: 220
                 implicitHeight: 40; topInset: 0; bottomInset: 0
                 model: backend.exportFormats
+            }
+            Label { text: "Capitals"; visible: keepCaseRow.visible }
+            RowLayout {
+                id: keepCaseRow
+                visible: formatCombo.currentText === "tsv"
+                Layout.fillWidth: true
+                Switch { id: keepCaseSwitch; objectName: "keepCaseSwitch" }
+                Label {
+                    text: "keep the capitals of the word and its translation (off: all lower case)"
+                    color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                }
             }
             Label { text: "Template"; visible: templateRow.visible }
             RowLayout {

@@ -1087,7 +1087,7 @@ class Backend(QObject):
         if not self.path:
             return
         fmt = self.cfg["export_format"] if self.cfg["export_format"] in export.FORMATS else "org"
-        info = dict(source=self.source, target=self.target, engines=self.engines)
+        info = dict(source=self.source, target=self.target, engines=self.engines, keep_case=self.cfg["tsv_keep_case"])
         if fmt == "pdf-dictionary":
             if self.doc and self.pageCount < len(self.doc):
                 self._save_metadata()  # already has a dictionary: it is its own export

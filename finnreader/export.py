@@ -104,11 +104,12 @@ def examples(pdf_path: PathLike, marks: Mapping[str, Mark]) -> dict[str, str]:
 
 
 def write_tsv(pdf_path: PathLike, marks: Mapping[str, Mark], out: Path, *, source: str, target: str,
-              engines: list[str], **info: Any) -> None:
+              engines: list[str], keep_case: bool = False, **info: Any) -> None:
     """Write the marked words as a TSV table: dictionary form, the sentence the word is in, and translations.
 
     Columns: see :data:`TSV_HEADER`. The word is the dictionary form (the word as marked when it has none),
-    with its translation; the category is ``text``. Tabs and line breaks in a field become spaces.
+    with its translation, both in lower case unless `keep_case`; the category is ``text``. Tabs and line
+    breaks in a field become spaces.
 
     Parameters
     ----------
@@ -122,6 +123,8 @@ def write_tsv(pdf_path: PathLike, marks: Mapping[str, Mark], out: Path, *, sourc
         Language codes, to translate the sentences.
     engines : list of str
         The translators to translate them with, tried in order.
+    keep_case : bool
+        Keep the capitals of the word and its translation, e.g. for names; the sentences always keep theirs.
     **info
         Ignored (metadata for other formats).
 
@@ -142,6 +145,8 @@ def write_tsv(pdf_path: PathLike, marks: Mapping[str, Mark], out: Path, *, sourc
         stem = m.get("lemma") or m["lookup"]
         # the word as marked is already the dictionary form: its translation is the reader's, perhaps fixed by hand
         stem_tr = m["translation"] if stem.lower() == m["lookup"].lower() and m["translation"] else tr(stem)
+        if not keep_case:  # a word alone is often translated with a capital: "kahvi" -> "Coffee"
+            stem, stem_tr = stem.lower(), stem_tr.lower()
         sentence = found.get(m["id"], "")
         rows.append((stem, stem_tr, "text", sentence, tr(sentence)))
     out.write_text("".join("\t".join(" ".join(field.split()) for field in row) + "\n" for row in rows), encoding="utf-8")
@@ -252,7 +257,7 @@ def write(pdf_path: PathLike, marks: Mapping[str, Mark], fmt: str = "org", templ
         For text formats; defaults to the format's template.
     **info
         Metadata stored in a PDF export, e.g. ``source``, ``target`` and ``engines`` (the TSV export
-        translates its sentences with them).
+        translates its sentences with them), and ``keep_case`` for the TSV export.
 
     Returns
     -------
@@ -260,6 +265,8 @@ def write(pdf_path: PathLike, marks: Mapping[str, Mark], fmt: str = "org", templ
         The file written.
     """
     out = output_path(pdf_path, fmt)
+    if fmt != "tsv":
+        info.pop("keep_case", None)  # a TSV option, not metadata of the PDF
     if (f := FORMATS[fmt]).write:
         if fmt == "pdf-dictionary":
             with pymupdf.open(pdf_path) as doc:

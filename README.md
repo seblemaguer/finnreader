@@ -82,7 +82,8 @@ For flashcards, choose **tsv**: it writes `book.tsv`, a table with one row per m
 
 The word is its dictionary form (*kahvi* for *kahvia*), and the example is the sentence it is in, both translated with
 your translators. When you marked the dictionary form itself, its translation is yours, even one you fixed by hand. The
-category is always `text`. It
+category is always `text`. The word and its translation are written in lower case; to keep their capitals (names, German
+nouns), turn on **Capitals** in **Settings → Export**. It
 takes a moment for a long vocabulary (one translation per sentence), so it runs in the background.
 
 To share a book with someone who uses any PDF reader, choose **pdf-dictionary**: it writes `book.shared.pdf`, a copy

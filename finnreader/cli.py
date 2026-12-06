@@ -111,7 +111,7 @@ def export_one(pdf: Path, cfg: config.Config, fmt: str) -> str:
     marks, _ = d.open_marks(doc, _metadata(doc, pdf), cfg["highlight_color"], cfg["highlight_opacity"])
     doc.close()
     out = export.write(pdf, marks, fmt, cfg["templates"].get(fmt), source=cfg["source"], target=cfg["target"],
-                       engines=cfg["translators"])
+                       engines=cfg["translators"], keep_case=cfg["tsv_keep_case"])
     return f"-> {out} ({len(marks)} translated word(s))"
 
 
