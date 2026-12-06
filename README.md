@@ -78,9 +78,11 @@ For flashcards, choose **tsv**: it writes `book.tsv`, a table with one row per m
 
 | Word | Translated Word | Category | Example | Translated Example |
 |---|---|---|---|---|
-| kahvia | coffee | text | Matti joi kahvia keittiössä. | Matti had coffee in the kitchen. |
+| kahvi | coffee | text | Matti joi kahvia keittiössä. | Matti had coffee in the kitchen. |
 
-The example is the sentence the word is in, translated with your translators; the category is always `text`. It
+The word is its dictionary form (*kahvi* for *kahvia*), and the example is the sentence it is in, both translated with
+your translators. When you marked the dictionary form itself, its translation is yours, even one you fixed by hand. The
+category is always `text`. It
 takes a moment for a long vocabulary (one translation per sentence), so it runs in the background.
 
 To share a book with someone who uses any PDF reader, choose **pdf-dictionary**: it writes `book.shared.pdf`, a copy

@@ -105,9 +105,10 @@ def examples(pdf_path: PathLike, marks: Mapping[str, Mark]) -> dict[str, str]:
 
 def write_tsv(pdf_path: PathLike, marks: Mapping[str, Mark], out: Path, *, source: str, target: str,
               engines: list[str], **info: Any) -> None:
-    """Write the marked words as a TSV table, each with the sentence it is in and that sentence translated.
+    """Write the marked words as a TSV table: dictionary form, the sentence the word is in, and translations.
 
-    Columns: see :data:`TSV_HEADER`; the category is ``text``. Tabs and line breaks in a field become spaces.
+    Columns: see :data:`TSV_HEADER`. The word is the dictionary form (the word as marked when it has none),
+    with its translation; the category is ``text``. Tabs and line breaks in a field become spaces.
 
     Parameters
     ----------
@@ -127,15 +128,22 @@ def write_tsv(pdf_path: PathLike, marks: Mapping[str, Mark], out: Path, *, sourc
     Raises
     ------
     RuntimeError
-        If no translator can translate a sentence.
+        If no translator can translate a dictionary form or a sentence.
     """
     found, translated = examples(pdf_path, marks), {"": ""}
+
+    def tr(text: str) -> str:  # each text once: a sentence or a word can come back many times
+        if text not in translated:
+            translated[text] = translate(engines, source, target, text)
+        return translated[text]
+
     rows = [TSV_HEADER]
     for m in sorted(marks.values(), key=lambda m: d._key_tuple(m["keys"][0])):
+        stem = m.get("lemma") or m["lookup"]
+        # the word as marked is already the dictionary form: its translation is the reader's, perhaps fixed by hand
+        stem_tr = m["translation"] if stem.lower() == m["lookup"].lower() and m["translation"] else tr(stem)
         sentence = found.get(m["id"], "")
-        if sentence not in translated:  # a sentence with several marked words is translated once
-            translated[sentence] = translate(engines, source, target, sentence)
-        rows.append((m["lookup"], m["translation"], "text", sentence, translated[sentence]))
+        rows.append((stem, stem_tr, "text", sentence, tr(sentence)))
     out.write_text("".join("\t".join(" ".join(field.split()) for field in row) + "\n" for row in rows), encoding="utf-8")
 
 

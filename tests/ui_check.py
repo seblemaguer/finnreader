@@ -221,6 +221,11 @@ def finish():
     while not said and time.monotonic() < end:
         app.processEvents(); time.sleep(0.01)
     check(PDF.with_suffix(".md").exists(), "Ctrl+E exports to it again")
+    exp.clicked.emit(); QTest.qWait(400)
+    ticked = [f for f in b.exportFormats if root.findChild(QObject, "export-" + f).property("checked")]
+    root.grabWindow().save(sys.argv[1] + ".menu.png")
+    check(ticked == ["markdown"], f"reopened, the menu ticks the default only ({ticked})")
+    emenu.close(); QTest.qWait(400)
     theme = root.findChild(QObject, "themeToggle")
     dark_before = theme.property("text") == "Light theme"
     theme.clicked.emit(); app.processEvents()

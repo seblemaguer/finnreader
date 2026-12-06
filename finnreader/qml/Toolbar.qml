@@ -1,6 +1,7 @@
 import QtQml
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material.impl   // RadioIndicator: one format at a time
 import QtQuick.Layouts
 
 // The toolbar: open, save, zoom and reading mode, page number, translator, undo/redo, import/export, sharing, panel, theme, settings.
@@ -129,14 +130,22 @@ ToolBar {
                     readonly property var labels: ({ org: "Org-mode (.org)", markdown: "Markdown (.md)",
                                                      "pdf-dictionary": "PDF with a dictionary (.pdf)",
                                                      tsv: "Table for flashcards (.tsv)" })
+                    onAboutToShow: { for (const item of exportGroup.buttons) item.checked = item.modelData === bar.cfg.export_format }
+                    ButtonGroup { id: exportGroup }   // exclusive: the default cannot be unticked
                     Instantiator {
                         model: backend.exportFormats
                         MenuItem {
+                            id: formatItem
                             required property string modelData
                             objectName: "export-" + modelData
                             text: exportMenu.labels[modelData] || modelData
                             checkable: true
-                            checked: modelData === bar.cfg.export_format
+                            ButtonGroup.group: exportGroup
+                            indicator: RadioIndicator {
+                                control: formatItem
+                                x: formatItem.leftPadding
+                                y: formatItem.topPadding + (formatItem.availableHeight - height) / 2
+                            }
                             onTriggered: { backend.saveConfig({ export_format: modelData }); backend.exportDocument() }
                         }
                         onObjectAdded: (index, item) => exportMenu.insertItem(index, item)

@@ -186,17 +186,19 @@ def test_export_tsv():
     b = backend(pdf)
     said = []
     b.message.connect(said.append)
-    for text in ("Talo", "vanha", "Matti"):
+    for text in ("Talo", "vanha", "ikkunat", "Matti"):
         b.toggleMark([w for w in b.pageWords(0) if w["text"] == text][0])
     wait(lambda: all(k["translation"] for k in b.marks))
+    b.setTranslation(next(k["id"] for k in b.marks if k["lookup"] == "vanha"), "old")   # fixed by hand
     b.saveConfig({"export_format": "tsv"})
     b.exportDocument()                                                     # in the background
     wait(lambda: not b.busy and said and said[-1].startswith("Export"))
     rows = [line.split("\t") for line in pdf.with_suffix(".tsv").read_text(encoding="utf-8").splitlines()]
-    assert rows[0] == list(export.TSV_HEADER) and len(rows) == 4
-    assert rows[1] == ["Talo", "TALO", "text", "Talo oli vanha ja punainen.", "TALO OLI VANHA JA PUNAINEN."]
-    assert rows[2][:2] == ["vanha", "VANHA"] and rows[2][3:] == rows[1][3:]   # same sentence
-    assert rows[3][3] == "Matti asui siellä yksin."
+    assert rows[0] == list(export.TSV_HEADER) and len(rows) == 5
+    assert rows[1] == ["talo", "TALO", "text", "Talo oli vanha ja punainen.", "TALO OLI VANHA JA PUNAINEN."]
+    assert rows[2][:2] == ["vanha", "old"] and rows[2][3:] == rows[1][3:]   # a hand-fixed translation; same sentence
+    assert rows[3][:2] == ["ikkuna", "IKKUNA"]                             # the dictionary form, translated
+    assert rows[4][3] == "Matti asui siellä yksin."
     shared = export.write(pdf, b._marks, "pdf-dictionary")              # a copy with a dictionary: never overwritten
     before = shared.read_bytes()
     out = export.write(shared, b._marks, "tsv", source="fi", target="en", engines=["fake"])
