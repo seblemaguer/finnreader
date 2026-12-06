@@ -70,9 +70,9 @@ vocabulary and translates them.
 
 ## Export
 
-**Export** (Ctrl+E) writes `book.org` or `book.md` next to the PDF: the chapters become headings, there is one
-sentence per line, and your words appear as `talo[house]`. Choose the format and edit its template in
-**Settings → Export**.
+**Export** (the toolbar button) asks for a format and writes the export next to the PDF. Ctrl+E exports again in the
+last format chosen. **org** and **markdown** write `book.org` or `book.md`: the chapters become headings, there is one
+sentence per line, and your words appear as `talo[house]`. Edit their templates in **Settings → Export**.
 
 For flashcards, choose **tsv**: it writes `book.tsv`, a table with one row per marked word, in reading order:
 

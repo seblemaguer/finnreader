@@ -200,6 +200,27 @@ def finish():
     check(tb.property("contentWidth") > tb.property("width"), "narrow window: the toolbar scrolls")
     root.grabWindow().save(sys.argv[1] + ".narrow.png")
     root.setProperty("width", wide); QTest.qWait(500)
+    exp = root.findChild(QObject, "exportButton"); emenu = root.findChild(QObject, "exportMenu")
+    exp.clicked.emit(); app.processEvents()
+    check(emenu.property("visible"), "the Export button opens the format menu")
+    said = []; b.message.connect(said.append)
+    item = root.findChild(QQuickItem, "export-markdown")                 # clicked like a reader would
+    QTest.qWait(400)                                                     # the menu opens with an animation
+    root.grabWindow().save(sys.argv[1] + ".menu.png")
+    QTest.mouseClick(root, Qt.LeftButton, Qt.NoModifier, item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint())
+    app.processEvents()
+    check(b.cfg["export_format"] == "markdown" and m.config.load(cfg_path)["export_format"] == "markdown",
+          "a format picked there becomes the default")
+    end = time.monotonic() + 10
+    while not (said and said[-1].startswith("Export") and not emenu.property("visible")) and time.monotonic() < end:
+        app.processEvents(); time.sleep(0.01)
+    check(PDF.with_suffix(".md").exists() and not emenu.property("visible"), "and it exports at once")
+    PDF.with_suffix(".md").unlink(); said.clear()
+    QTest.keyClick(root, Qt.Key_E, Qt.ControlModifier)
+    end = time.monotonic() + 10
+    while not said and time.monotonic() < end:
+        app.processEvents(); time.sleep(0.01)
+    check(PDF.with_suffix(".md").exists(), "Ctrl+E exports to it again")
     theme = root.findChild(QObject, "themeToggle")
     dark_before = theme.property("text") == "Light theme"
     theme.clicked.emit(); app.processEvents()

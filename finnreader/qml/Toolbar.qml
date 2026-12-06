@@ -1,3 +1,4 @@
+import QtQml
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -115,10 +116,33 @@ ToolBar {
                 enabled: backend.pageCount > 0 && !backend.busy
                 onClicked: backend.importHighlights()
             }
-            IconButton {
-                iconName: "export"; text: "Export to " + bar.cfg.export_format + " (Ctrl+E)"
+            IconButton {   // choose a format: it exports, and Ctrl+E then exports to it again
+                id: exportButton
+                iconName: "export"; objectName: "exportButton"
+                text: "Export… (Ctrl+E: " + bar.cfg.export_format + ")"
                 enabled: backend.pageCount > 0
-                onClicked: backend.exportDocument()
+                onClicked: exportMenu.popup(exportButton, 0, exportButton.height)
+                Menu {
+                    id: exportMenu
+                    objectName: "exportMenu"
+                    width: 300   // the labels in full
+                    readonly property var labels: ({ org: "Org-mode (.org)", markdown: "Markdown (.md)",
+                                                     "pdf-dictionary": "PDF with a dictionary (.pdf)",
+                                                     tsv: "Table for flashcards (.tsv)" })
+                    Instantiator {
+                        model: backend.exportFormats
+                        MenuItem {
+                            required property string modelData
+                            objectName: "export-" + modelData
+                            text: exportMenu.labels[modelData] || modelData
+                            checkable: true
+                            checked: modelData === bar.cfg.export_format
+                            onTriggered: { backend.saveConfig({ export_format: modelData }); backend.exportDocument() }
+                        }
+                        onObjectAdded: (index, item) => exportMenu.insertItem(index, item)
+                        onObjectRemoved: (index, item) => exportMenu.removeItem(item)
+                    }
+                }
             }
             IconButton {
                 iconName: "share"; objectName: "sharingToggle"
