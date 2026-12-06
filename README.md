@@ -74,6 +74,15 @@ vocabulary and translates them.
 sentence per line, and your words appear as `talo[house]`. Choose the format and edit its template in
 **Settings → Export**.
 
+For flashcards, choose **tsv**: it writes `book.tsv`, a table with one row per marked word, in reading order:
+
+| Word | Translated Word | Category | Example | Translated Example |
+|---|---|---|---|---|
+| kahvia | coffee | text | Matti joi kahvia keittiössä. | Matti had coffee in the kitchen. |
+
+The example is the sentence the word is in, translated with your translators; the category is always `text`. It
+takes a moment for a long vocabulary (one translation per sentence), so it runs in the background.
+
 To share a book with someone who uses any PDF reader, choose **pdf-dictionary**: it writes `book.shared.pdf`, a copy
 with your highlights and a dictionary at the end. Clicking a highlighted word jumps to its dictionary form and
 translation; the page numbers there lead back to each place you marked it.

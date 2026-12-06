@@ -110,7 +110,8 @@ def export_one(pdf: Path, cfg: config.Config, fmt: str) -> str:
     doc = pymupdf.open(pdf)
     marks, _ = d.open_marks(doc, _metadata(doc, pdf), cfg["highlight_color"], cfg["highlight_opacity"])
     doc.close()
-    out = export.write(pdf, marks, fmt, cfg["templates"].get(fmt), source=cfg["source"], target=cfg["target"])
+    out = export.write(pdf, marks, fmt, cfg["templates"].get(fmt), source=cfg["source"], target=cfg["target"],
+                       engines=cfg["translators"])
     return f"-> {out} ({len(marks)} translated word(s))"
 
 
@@ -160,7 +161,7 @@ def run(argv: Sequence[str]) -> int:
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("import", help="turn highlights of the configured colour into translated marks") \
         .add_argument("pdfs", nargs="+", type=Path, metavar="PDF")
-    ep = sub.add_parser("export", help="write BOOK.org (or .md, …) next to each BOOK.pdf")
+    ep = sub.add_parser("export", help="write BOOK.org (or .md, .tsv, …) next to each BOOK.pdf")
     ep.add_argument("pdfs", nargs="+", type=Path, metavar="PDF")
     ep.add_argument("-f", "--format", choices=list(export.FORMATS),
                     help="export format (default: export_format of the configuration)")

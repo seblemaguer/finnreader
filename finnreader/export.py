@@ -2,7 +2,8 @@
 
 Each format is a :class:`Format` in :data:`FORMATS`. Adding a text format is adding an entry: how
 to write a heading, how to attach a translation to a word, a default template and a file suffix.
-A format that is not text (the PDF with a dictionary) gives a ``write`` function instead.
+A format that is not a text template (the PDF with a dictionary, the TSV table) gives a ``write``
+function instead.
 
 Templates are plain text where ``{ID}`` (a new UUID), ``{TITLE}``, ``{DATE}`` (e.g.
 "14 November 2026") and ``{CONTENT}`` are replaced.
@@ -10,7 +11,9 @@ Templates are plain text where ``{ID}`` (a new UUID), ``{TITLE}``, ``{DATE}`` (e
 from __future__ import annotations
 
 import datetime
+import itertools
 import uuid
+from bisect import bisect_right
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,7 +22,9 @@ from typing import Any
 import pymupdf
 
 from . import dictionary
+from . import document as d
 from .document import Mark, PathLike, annotate, blocks, book_pages, split_sentences
+from .translators import translate
 
 
 @dataclass(frozen=True)
@@ -67,10 +72,78 @@ date: {DATE}
 {CONTENT}
 """
 
+TSV_HEADER = ("Word", "Translated Word", "Category", "Example", "Translated Example")
+
+
+def examples(pdf_path: PathLike, marks: Mapping[str, Mark]) -> dict[str, str]:
+    """Find the sentence each mark is in.
+
+    Parameters
+    ----------
+    pdf_path : str or os.PathLike
+        The PDF.
+    marks : mapping of str to Mark
+        Its marks, by id.
+
+    Returns
+    -------
+    dict of str to str
+        The sentence, by mark id, as :func:`render` writes it; a mark in a heading has none.
+    """
+    # each mark's id takes the place of its translation, so blocks() says which word of a paragraph it is
+    _, content = blocks(pdf_path, {mid: {**m, "translation": "\0" + mid} for mid, m in marks.items()})
+    found = {}
+    for kind, para in content:
+        if kind == "para":
+            sentences = split_sentences(" ".join(word for word, _ in para))  # keeps one token per word
+            ends = list(itertools.accumulate(len(s.split()) for s in sentences))
+            for i, (_, tag) in enumerate(para):
+                if tag:
+                    found[tag[1:]] = sentences[bisect_right(ends, i)]
+    return found
+
+
+def write_tsv(pdf_path: PathLike, marks: Mapping[str, Mark], out: Path, *, source: str, target: str,
+              engines: list[str], **info: Any) -> None:
+    """Write the marked words as a TSV table, each with the sentence it is in and that sentence translated.
+
+    Columns: see :data:`TSV_HEADER`; the category is ``text``. Tabs and line breaks in a field become spaces.
+
+    Parameters
+    ----------
+    pdf_path : str or os.PathLike
+        The PDF.
+    marks : mapping of str to Mark
+        Its marks, by id.
+    out : Path
+        The TSV file to write.
+    source, target : str
+        Language codes, to translate the sentences.
+    engines : list of str
+        The translators to translate them with, tried in order.
+    **info
+        Ignored (metadata for other formats).
+
+    Raises
+    ------
+    RuntimeError
+        If no translator can translate a sentence.
+    """
+    found, translated = examples(pdf_path, marks), {"": ""}
+    rows = [TSV_HEADER]
+    for m in sorted(marks.values(), key=lambda m: d._key_tuple(m["keys"][0])):
+        sentence = found.get(m["id"], "")
+        if sentence not in translated:  # a sentence with several marked words is translated once
+            translated[sentence] = translate(engines, source, target, sentence)
+        rows.append((m["lookup"], m["translation"], "text", sentence, translated[sentence]))
+    out.write_text("".join("\t".join(" ".join(field.split()) for field in row) + "\n" for row in rows), encoding="utf-8")
+
+
 FORMATS: dict[str, Format] = {
     "org": Format(".org", lambda level, title: "*" * level + " " + title, ORG_TEMPLATE),
     "markdown": Format(".md", lambda level, title: "#" * level + " " + title, MARKDOWN_TEMPLATE),
     "pdf-dictionary": Format(".shared.pdf", write=dictionary.write),
+    "tsv": Format(".tsv", write=write_tsv),
 }
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -170,7 +243,8 @@ def write(pdf_path: PathLike, marks: Mapping[str, Mark], fmt: str = "org", templ
     template : str, optional
         For text formats; defaults to the format's template.
     **info
-        Metadata stored in a PDF export, e.g. ``source`` and ``target``.
+        Metadata stored in a PDF export, e.g. ``source``, ``target`` and ``engines`` (the TSV export
+        translates its sentences with them).
 
     Returns
     -------
@@ -179,9 +253,10 @@ def write(pdf_path: PathLike, marks: Mapping[str, Mark], fmt: str = "org", templ
     """
     out = output_path(pdf_path, fmt)
     if (f := FORMATS[fmt]).write:
-        with pymupdf.open(pdf_path) as doc:
-            if book_pages(doc) < len(doc):
-                out = Path(pdf_path)
+        if fmt == "pdf-dictionary":
+            with pymupdf.open(pdf_path) as doc:
+                if book_pages(doc) < len(doc):
+                    out = Path(pdf_path)
         f.write(pdf_path, marks, out, **info)
     else:
         out.write_text(render(pdf_path, marks, fmt, template), encoding="utf-8")

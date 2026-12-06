@@ -1087,18 +1087,46 @@ class Backend(QObject):
         if not self.path:
             return
         fmt = self.cfg["export_format"] if self.cfg["export_format"] in export.FORMATS else "org"
-        if export.FORMATS[fmt].write and self.doc and self.pageCount < len(self.doc):
-            self._save_metadata()  # already has a dictionary: it is its own export
-            self.updateDictionary()
-            self.message.emit(f"Dictionary updated in {self.path}")
-            return
+        info = dict(source=self.source, target=self.target, engines=self.engines)
+        if fmt == "pdf-dictionary":
+            if self.doc and self.pageCount < len(self.doc):
+                self._save_metadata()  # already has a dictionary: it is its own export
+                self.updateDictionary()
+                self.message.emit(f"Dictionary updated in {self.path}")
+                return
+            try:
+                with DOC_LOCK:  # it writes a PDF: not while a save writes one
+                    out = export.write(self.path, self._marks, fmt, **info)
+                self.message.emit(f"Exported to {out}")
+            except Exception as e:  # noqa: BLE001
+                self.message.emit(f"Export failed: {e}")
+        elif not self._busy:  # the others only read the PDF, and the TSV translates sentences: in the background
+            self._set_busy(f"Exporting to {fmt}…")
+            self.pool.submit(self._export_worker, self.path, copy.deepcopy(self._marks), fmt,
+                             self.cfg["templates"].get(fmt), info)
+
+    def _export_worker(self, path: str, marks: dict[str, Mark], fmt: str, template: str | None,
+                       info: dict[str, object]) -> None:
+        """Write an export in a worker thread, see :meth:`exportDocument`.
+
+        Parameters
+        ----------
+        path : str
+            The PDF.
+        marks : dict of str to Mark
+            A copy of its marks.
+        fmt : str
+            A name in :data:`finnreader.export.FORMATS`.
+        template : str or None
+            For text formats.
+        info : dict
+            ``source``, ``target`` and ``engines``.
+        """
         try:
-            with DOC_LOCK:
-                out = export.write(self.path, self._marks, fmt, self.cfg["templates"].get(fmt),
-                                   source=self.source, target=self.target, engines=self.engines)
-            self.message.emit(f"Exported to {out}")
+            self.message.emit(f"Exported to {export.write(path, marks, fmt, template, **info)}")
         except Exception as e:  # noqa: BLE001
             self.message.emit(f"Export failed: {e}")
+        self._set_busy("")
 
 
 def load_ui(backend: Backend) -> QQmlApplicationEngine:
@@ -1124,7 +1152,8 @@ def load_ui(backend: Backend) -> QQmlApplicationEngine:
 
 def main() -> None:
     """Open the reader (with the file given as argument), or run a batch command."""
-    if len(sys.argv) > 1 and sys.argv[1] in ("import", "export", "subtitles", "-h", "--help"):
+    # an option (--config, --help) is for the commands too: the reader takes only a file
+    if len(sys.argv) > 1 and (sys.argv[1] in ("import", "export", "subtitles") or sys.argv[1].startswith("-")):
         from . import cli
         sys.exit(cli.run(sys.argv[1:]))
     app = QGuiApplication(sys.argv)
